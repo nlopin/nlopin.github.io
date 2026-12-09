@@ -1,0 +1,1473 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fly the aircraft — aviation safety for software engineers</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E✈️%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B612:ital,wght@0,400;0,700;1,400&display=swap">
+<style>
+:root {
+  /* Airbus glass-cockpit colours: green normal, cyan action/target, amber caution, red warning, white labels, magenta flight plan, yellow aircraft symbol */
+  --bg: #000000; --panel: #0b0c0e; --line: #3a3e44; --ink: #f2f2f2; --mut: #a3a9b0;
+  --amber: #ff9f1a; --cyan: #22ddff; --green: #2ee85c; --red: #ff3333; --magenta: #ff4dff; --yellow: #ffe81a; --s: 1;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); }
+body { font-family: "B612", system-ui, sans-serif; background: var(--bg); }
+
+/* ---------- stage ---------- */
+.slide {
+  position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; margin: -540px 0 0 -960px;
+  transform: scale(var(--s)); padding: 100px 140px 90px; display: flex; flex-direction: column;
+  opacity: 0; visibility: hidden; transition: opacity .45s ease, visibility 0s .45s;
+}
+.slide.active { opacity: 1; visibility: visible; transition: opacity .45s ease; }
+.slide > * { position: relative; }
+.slide.center { justify-content: center; }
+.slide.mid { justify-content: center; padding-bottom: 170px; }
+.notes { display: none; }
+
+/* ---------- type ---------- */
+.kicker { font: 400 26px/1 "B612", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); margin: 0 0 30px; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 8px; }
+h1 { font-size: 150px; line-height: 1; margin: 0; font-weight: 700; text-transform: uppercase; }
+h2 { font-size: 72px; line-height: 1.1; margin: 0 0 44px; font-weight: 700; text-transform: uppercase; }
+.amber { color: var(--amber); } .cyan { color: var(--cyan); } .red { color: var(--red); } .green { color: var(--green); } .mut { color: var(--mut); }
+.sw { font: 500 34px/1.35 "B612", sans-serif; color: var(--cyan); margin: 0; }
+.sw::before { content: "› "; opacity: .6; }
+.cook { position: absolute; left: 140px; right: 140px; bottom: 64px; margin: 0; font: 400 32px/1.3 "B612", sans-serif; color: var(--green); }
+.cook b { font: 400 24px/1 "B612", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--ink); border: 2px solid var(--ink); padding: 5px 10px; margin-right: 20px; vertical-align: 3px; }
+
+/* ---------- motion ---------- */
+@keyframes rise { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: none; } }
+@keyframes blink { 50% { opacity: .25; } }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+.slide.active .rise { animation: rise .8s var(--d, 0s) both; }
+.slide.active .cook { animation: rise .8s 1s both; }
+[data-step] { opacity: 0; transform: translateY(24px); transition: opacity .5s, transform .5s; }
+[data-step].shown { opacity: 1; transform: none; }
+
+/* ---------- controls ---------- */
+.btn { font: 400 22px/1 "B612", sans-serif; text-transform: uppercase; color: var(--ink); background: #2b2e33; border: 2px solid #5a5f66; border-radius: 3px; padding: 16px 24px; cursor: pointer; letter-spacing: .06em; }
+.btn:hover { border-color: var(--cyan); color: var(--cyan); }
+.btn.on { background: #2b2e33; border-color: var(--cyan); color: var(--cyan); }
+.row { display: flex; gap: 16px; align-items: center; }
+.stat { font: 400 28px "B612", sans-serif; text-transform: uppercase; letter-spacing: .04em; color: var(--ink); margin-left: auto; }
+.stat b { color: var(--green); font-size: 36px; }
+.stat b.red { color: var(--red); }
+
+/* ---------- chrome ---------- */
+.progress { position: fixed; left: 0; top: 0; height: 3px; background: var(--green); transition: width .4s; z-index: 5; }
+.counter { position: fixed; right: 18px; bottom: 12px; font: 400 14px "B612", sans-serif; color: var(--cyan); z-index: 5; }
+.notes-drawer { position: fixed; left: 0; right: 0; bottom: 0; max-height: 40vh; overflow: auto; z-index: 10; background: rgb(0 0 0 / .96); border-top: 2px solid var(--line); padding: 18px 28px; font: 18px/1.5 "B612", sans-serif; color: var(--ink); }
+.notes-drawer b { color: var(--cyan); font-family: "B612", sans-serif; }
+
+/* ---------- title / final ---------- */
+.title-grid { display: grid; grid-template-columns: 1fr 600px; gap: 60px; align-items: center; height: 100%; }
+.sub { font: 500 34px/1.4 "B612", sans-serif; color: var(--mut); margin: 40px 0 0; }
+.adi { width: 600px; height: 600px; }
+.adi .horizon { transform-box: view-box; transform-origin: 300px 300px; animation: roll 9s ease-in-out infinite; }
+@keyframes roll { 0%, 100% { transform: rotate(-7deg) translateY(12px); } 50% { transform: rotate(8deg) translateY(-16px); } }
+
+/* ---------- opening: walk, drive or fly ---------- */
+.bars { display: flex; flex-direction: column; gap: 26px; margin-top: 10px; }
+.bar-row { display: grid; grid-template-columns: 230px 1fr 200px; gap: 30px; align-items: center; }
+.bar-row .bl { font: 400 44px "B612", sans-serif; text-transform: uppercase; }
+.bar-row .track { position: relative; height: 76px; border: 2px solid var(--line); background: var(--bg); overflow: hidden; }
+.bar-row .fill { height: 100%; width: 0; transition: width 1.3s cubic-bezier(.3,.7,.2,1); }
+.walk .fill { background: var(--red); } .car .fill { background: var(--amber); } .rail .fill { background: var(--cyan); } .plane .fill { background: var(--green); }
+.bar-row .bv { font: 400 64px "B612", sans-serif; text-align: right; color: var(--green); }
+.bar-row .more { position: absolute; right: 24px; top: 50%; transform: translateY(-50%); font: 400 28px "B612", sans-serif; text-transform: uppercase; color: #000; opacity: 0; transition: opacity .4s .9s; }
+.bar-row.over .more { opacity: 1; }
+.bars-axis { display: flex; justify-content: space-between; margin: 26px 0 0 260px; font: 500 26px "B612", sans-serif; color: var(--mut); }
+.bars-axis .zoom { color: var(--cyan); }
+.every { font-size: 64px; font-weight: 700; margin: 56px 0 0; }
+.every small { display: block; font: 500 26px "B612", sans-serif; color: var(--mut); letter-spacing: 0; margin-top: 12px; }
+
+/* ---------- opening: 51 accidents ---------- */
+#fleet { width: 1640px; height: 560px; display: block; }
+.fleet-cap { font-size: 52px; font-weight: 700; margin: 30px 0 0; }
+.fleet-cap { min-height: 66px; margin: 18px 0 0; }
+.fleet-cap .mut { font: 500 28px "B612", sans-serif; }
+.fleet-cap .c1, .fleet-cap .c2 { display: none; }
+.accs[data-cur="1"] .c1, .accs[data-cur="2"] .c2 { display: inline; animation: rise .6s both; }
+.accs[data-cur="2"] .c2 { animation-delay: 3.8s; }
+.ladder { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 44px; }
+.ladder > div { border-top: 5px solid; padding-top: 18px; }
+.ladder .i { border-color: var(--cyan); } .ladder .si { border-color: var(--amber); } .ladder .a { border-color: var(--red); }
+.ladder h3 { font-size: 44px; margin: 0 0 8px; }
+.ladder .hit { background: rgb(255 159 26 / .1); border-radius: 0 0 14px 14px; padding: 18px 20px 16px; margin-top: -0px; }
+.ladder .who { color: var(--green); margin-top: 10px; font-weight: 600; }
+.ladder p { margin: 0; font: 500 28px/1.35 "B612", sans-serif; color: var(--mut); }
+
+/* ---------- opening: Air Canada 759 ---------- */
+.ac-head { display: flex; justify-content: space-between; align-items: baseline; font: 500 28px "B612", sans-serif; color: var(--mut); margin: -16px 0 18px; }
+.ac-read { font-size: 34px; color: var(--ink); }
+.ac-read b { font-size: 48px; display: inline-block; min-width: 110px; text-align: right; transition: color .2s; }
+.ac-read .ac-st { min-width: 270px; text-align: left; margin-left: 24px; color: var(--red); }
+#ac { width: 1640px; height: 400px; display: block; }
+#ac + .ladder { margin-top: 26px; }
+#ac .ac-lbl { font: 600 24px "B612", sans-serif; letter-spacing: .12em; fill: var(--mut); }
+
+/* ---------- swiss cheese ---------- */
+#swiss { width: 1640px; height: 520px; display: block; }
+#swiss, #reprise { cursor: grab; touch-action: none; }
+#swiss:active, #reprise:active { cursor: grabbing; }
+.hint { font: 500 24px "B612", sans-serif; color: var(--mut); margin-left: 12px; }
+#reprise { width: 1640px; height: 470px; display: block; margin: 30px 0 14px; }
+
+/* ---------- two pilots ---------- */
+.seats { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+.seat { border: 1.5px solid var(--line); border-radius: 4px; padding: 40px 48px; background: var(--panel); }
+.seat .tag { font: 700 150px/1 "B612", sans-serif; }
+.seat .what { font-size: 44px; margin: 18px 0 36px; color: var(--ink); }
+.seat .sw { font-size: 34px; }
+.seat { padding: 52px 56px; }
+.seat.pm { position: relative; overflow: hidden; }
+.slide.active .seat.pm::after { content: ""; position: absolute; left: 0; right: 0; height: 120px; top: -120px; background: linear-gradient(transparent, rgb(34 221 255 / .10), transparent); animation: scan 3.2s linear infinite 1s; }
+@keyframes scan { to { top: 100%; } }
+
+.spare { font-size: 52px; font-weight: 500; color: var(--mut); margin: -8px 0 44px; }
+.slide.active .cook[data-step] { animation: none; }
+
+/* ---------- dual autopilot ---------- */
+.ap { display: grid; grid-template-columns: 440px 1fr 440px; gap: 30px; align-items: center; }
+.chan { border: 2px solid var(--line); border-radius: 4px; padding: 30px 36px; background: var(--panel); text-align: center; transition: border-color .3s, opacity .3s; }
+.chan .lbl { font: 600 26px "B612", sans-serif; letter-spacing: .1em; color: var(--green); }
+.chan .val { font: 600 96px/1.1 "B612", sans-serif; margin: 10px 0 4px; }
+.chan .unit { font: 500 24px "B612", sans-serif; color: var(--mut); }
+.cmp { text-align: center; font: 500 26px "B612", sans-serif; color: var(--mut); }
+.cmp .arrows { font-size: 64px; color: var(--green); display: block; }
+.slide.active .cmp .arrows { animation: blink 1.6s ease-in-out infinite; }
+.cmp .delta { font-size: 40px; color: var(--ink); }
+.ap.warn .cmp .delta, .ap.warn .cmp .arrows { color: var(--amber); }
+.ap-banner { margin: 30px 0 26px; height: 76px; border-radius: 4px; font: 700 40px/76px "B612", sans-serif; text-align: center; letter-spacing: .1em; color: transparent; border: 2px dashed var(--line); }
+.ap.off ~ .ap-banner { color: #fff; background: var(--red); border-color: var(--red); animation: blink .5s steps(1) 6; }
+.ap.off .chan { opacity: .35; }
+.ap.off .chan .lbl, .ap.off .cmp .arrows { color: var(--red); }
+.ap.off .cmp .arrows { animation: none; }
+
+/* ---------- CVR ---------- */
+.cvr { border: 1.5px solid var(--line); border-radius: 4px; background: #050505; padding: 36px 50px; font: 500 50px/1.6 "B612", sans-serif; }
+.cvr .who { display: inline-block; width: 270px; color: var(--mut); }
+.cvr .who.capt { color: var(--amber); }
+.cvr .t { font-size: 26px; color: var(--mut); margin-right: 26px; }
+.cvr-src { font: 500 26px "B612", sans-serif; color: var(--mut); margin: 16px 0 0; }
+.typed .ln { display: block; white-space: pre; clip-path: inset(0 100% 0 0); }
+.slide.active .typed .ln { animation: type calc(var(--n) * 28ms) steps(var(--n)) var(--dly, calc(.3s + var(--i) * .45s)) forwards; }
+@keyframes type { to { clip-path: inset(0 0 0 0); } }
+.verdict { font-size: 52px; font-weight: 700; margin: 40px 0 0; }
+
+/* ---------- authority gradient ---------- */
+.grad { position: relative; height: 470px; }
+.grad svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.who-box { position: absolute; width: 220px; height: 110px; margin: -55px 0 0 -110px; border-radius: 4px; background: var(--panel); border: 2px solid var(--amber); display: grid; place-items: center; font: 700 40px "B612", sans-serif; transition: top .25s; }
+.who-box.fo { border-color: var(--cyan); }
+.bubble { position: absolute; left: 130px; top: -64px; white-space: nowrap; font: 500 34px "B612", sans-serif; background: var(--cyan); color: #04121a; padding: 10px 20px; border-radius: 4px 4px 4px 2px; transform-origin: 0 100%; transition: opacity .25s, transform .25s; }
+.grad-state { position: absolute; right: 0; top: 30px; width: 600px; font-size: 48px; font-weight: 700; line-height: 1.1; }
+.grad-state small { display: block; font: 500 26px/1.4 "B612", sans-serif; color: var(--mut); margin-top: 14px; }
+.slider { display: flex; align-items: center; gap: 24px; font: 500 24px "B612", sans-serif; color: var(--mut); margin: 6px 0 30px; }
+.slider input { flex: 0 0 900px; accent-color: var(--amber); height: 40px; }
+
+/* ---------- brief card ---------- */
+.brief { border: 1.5px solid var(--line); border-left: 6px solid var(--amber); border-radius: 4px; background: #050505; padding: 34px 44px; font: 500 38px/1.55 "B612", sans-serif; width: 1320px; }
+.brief .k { color: var(--amber); display: inline-block; width: 210px; }
+.brief .head { color: var(--mut); }
+.brief .abort { border-radius: 4px; margin: 0 -16px; padding: 0 16px; transition: background .5s, color .5s; }
+.brief.on .abort { background: rgb(255 51 51 / .16); color: #fff; box-shadow: inset 4px 0 0 var(--red); }
+.brief.on .abort .k { color: var(--red); }
+
+/* ---------- Kegworth gauges ---------- */
+.engines { display: flex; gap: 60px; align-items: flex-start; }
+.gauge { width: 440px; text-align: center; }
+.gauge svg { width: 440px; height: 318px; }
+.gauge .name { font: 600 32px "B612", sans-serif; letter-spacing: .1em; }
+.gauge .state { font: 600 30px "B612", sans-serif; height: 40px; margin-top: 8px; }
+.needle { transform-box: view-box; transform-origin: 180px 200px; transition: transform 1.4s cubic-bezier(.3,.7,.2,1); }
+.jit { transform-box: view-box; transform-origin: 180px 200px; }
+.slide.active .e1 .jit { animation: jit .09s linear infinite alternate; }
+@keyframes jit { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
+.e1 .needle { transform: rotate(62deg); }
+.e2 .needle { transform: rotate(-48deg); }
+.kw[data-cur="1"] .e2 .needle, .kw[data-cur="2"] .e2 .needle, .kw[data-cur="3"] .e2 .needle { transform: rotate(-88deg); }
+.kw[data-cur="1"] .e2, .kw[data-cur="2"] .e2, .kw[data-cur="3"] .e2 { opacity: .4; }
+.kw[data-cur="2"] .e1 .needle { transform: rotate(5deg); }
+.kw[data-cur="2"] .e1 .jit { animation-duration: .35s !important; }
+.kw[data-cur="3"] .e1 .needle { transform: rotate(88deg); }
+.kw[data-cur="3"] .e1 .face { fill: #3a0707; stroke: var(--red); }
+.e1 .state::after, .e2 .state::after { content: "?"; color: var(--amber); }
+.kw[data-cur="1"] .e1 .state::after, .kw[data-cur="2"] .e1 .state::after { content: "RUNNING"; color: var(--green); }
+.kw[data-cur="1"] .e2 .state::after, .kw[data-cur="2"] .e2 .state::after, .kw[data-cur="3"] .e2 .state::after { content: "SHUT DOWN"; color: var(--mut); }
+.kw[data-cur="3"] .e1 .state::after { content: "FAILED"; color: var(--red); }
+.kw-q { font-size: 44px; font-weight: 700; color: var(--amber); margin: 0 0 30px; transition: opacity .4s; }
+.kw:not([data-cur="0"]) .kw-q { opacity: .35; }
+.kw-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 30px; font-size: 40px; flex: 1; }
+.kw-steps b { font: 600 28px "B612", sans-serif; color: var(--amber); margin-right: 18px; }
+
+/* ---------- hazardous attitudes ---------- */
+.atts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 24px; }
+.att { perspective: 1400px; height: 420px; }
+.att .in { position: relative; height: 100%; transition: transform .9s cubic-bezier(.3,.7,.2,1); transform-style: preserve-3d; }
+.att.on .in { transform: rotateY(180deg); }
+.face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 4px; border: 1.5px solid var(--line); background: var(--panel); padding: 30px 28px; display: flex; flex-direction: column; }
+.face h3 { font-size: 40px; margin: 0 0 auto; color: var(--amber); line-height: 1.05; }
+.face .sw { font-size: 30px; line-height: 1.3; }
+.face .sw::before { content: ""; }
+.face.back { transform: rotateY(180deg); background: #06140a; border-color: var(--green); }
+.face.back .lbl { font: 700 28px "B612", sans-serif; color: var(--amber); margin-bottom: auto; }
+.face.back .lbl::after { content: "antidote"; display: block; font: 600 22px "B612", sans-serif; letter-spacing: .14em; color: var(--green); text-transform: uppercase; margin-top: 8px; }
+.face.back p { font-size: 38px; font-weight: 700; line-height: 1.12; margin: 0; }
+.atts { margin-top: 20px; }
+.att { height: 470px; }
+
+/* ---------- go-around ---------- */
+#ga { width: 1640px; height: 440px; display: block; }
+#ga .path { stroke: var(--mut); stroke-width: 3; stroke-dasharray: 14 12; fill: none; }
+#ga .gate { stroke: var(--line); stroke-width: 4; transition: stroke .3s; }
+#ga .gate-lbl { font: 600 28px "B612", sans-serif; fill: var(--mut); }
+#ga .check text { font: 600 32px "B612", sans-serif; fill: var(--mut); transition: fill .3s; }
+.fsf { font-size: 44px; font-weight: 700; margin: 22px 0 0; color: var(--ink); }
+.fsf b { color: var(--amber); }
+#ga .ias { font: 700 34px "B612", sans-serif; fill: var(--mut); }
+#ga .status { font: 700 54px "B612", sans-serif; letter-spacing: .06em; }
+
+/* ---------- fly ahead ---------- */
+#ahead { width: 1640px; height: 330px; display: block; }
+#ahead .past { stroke: var(--cyan); stroke-width: 5; fill: none; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.slide.active #ahead .past { animation: draw 2.2s .4s ease-out forwards; }
+#ahead .future { stroke: var(--red); stroke-width: 5; fill: none; stroke-dasharray: 16 12; }
+#ahead g.fut { clip-path: inset(0 100% 0 0); transition: clip-path 1.6s ease-out, opacity .3s; transform: none; }
+#ahead g.fut.shown { clip-path: inset(0 0 0 0); }
+#ahead text { font: 500 28px "B612", sans-serif; fill: var(--mut); }
+.sa { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 26px; }
+.sa div { border-top: 4px solid var(--amber); padding-top: 16px; }
+.sa h3 { margin: 0 0 8px; font-size: 40px; }
+.sa p { margin: 0; font: 500 28px/1.35 "B612", sans-serif; color: var(--cyan); }
+
+/* ---------- alert storm ---------- */
+.storm-head { display: flex; align-items: flex-start; justify-content: space-between; }
+.storm { position: relative; height: 560px; border: 1.5px solid var(--line); border-radius: 4px; background: #050505; overflow: hidden; }
+.alert { position: absolute; width: 380px; padding: 14px 18px; border-radius: 4px; font: 500 22px/1.3 "B612", sans-serif; animation: pop .25s ease-out both, fade .4s 2.3s forwards; border-left: 6px solid; background: #0f1012; }
+.alert.red { border-color: var(--red); color: #ffd6da; background: #220707; }
+.alert.amber { border-color: var(--amber); color: #ffe9c7; background: #231603; }
+.alert.gray { border-color: #5a5f66; color: #aab6d0; }
+@keyframes pop { from { transform: scale(.7); opacity: 0; } }
+@keyframes fade { to { opacity: 0; transform: scale(.95); } }
+.storm-idle, .storm-result { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 18px; }
+.storm-idle { font: 500 30px "B612", sans-serif; color: var(--mut); }
+.storm-result { background: rgb(0 0 0 / .92); font-size: 52px; font-weight: 700; z-index: 2; }
+.storm-result .q { font: 500 30px "B612", sans-serif; color: var(--mut); }
+.storm-result[hidden], .storm-idle[hidden] { display: none; }
+.af447 { font-size: 40px; margin: 26px 0 0; }
+
+/* ---------- aviate navigate communicate ---------- */
+.anc { display: grid; grid-template-columns: 1fr 1.15fr 1.45fr; gap: 40px; text-align: left; }
+.anc .w { font-size: 88px; font-weight: 700; line-height: 1; text-transform: uppercase; }
+.anc .n { font: 600 28px "B612", sans-serif; color: var(--amber); margin-bottom: 16px; }
+.anc .sw { font-size: 44px; margin-top: 26px; }
+.anc .sw::before { content: ""; }
+.e401 { font-size: 36px; color: var(--mut); margin: 60px 0 0; }
+
+/* ---------- PIOSEE ---------- */
+.piosee { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px; }
+.p-node { border: 2px solid var(--line); border-radius: 4px; padding: 26px 22px; background: var(--panel); min-height: 430px; transition: border-color .3s; }
+.p-node .L { font: 700 130px/1 "B612", sans-serif; color: #33373c; transition: color .3s; }
+.slide.active.pio[data-cur="0"] .p-node .L { animation: lit 7.2s infinite; animation-delay: calc(var(--k) * 1.2s); }
+@keyframes lit { 0%, 16% { color: var(--amber); } 17%, 100% { color: #33373c; text-shadow: none; } }
+.pio[data-cur="1"] .p-node:nth-child(1), .pio[data-cur="2"] .p-node:nth-child(2), .pio[data-cur="3"] .p-node:nth-child(3),
+.pio[data-cur="4"] .p-node:nth-child(4), .pio[data-cur="5"] .p-node:nth-child(5), .pio[data-cur="6"] .p-node:nth-child(6) { border-color: var(--amber); }
+.pio[data-cur="1"] .p-node:nth-child(1) .L, .pio[data-cur="2"] .p-node:nth-child(2) .L, .pio[data-cur="3"] .p-node:nth-child(3) .L,
+.pio[data-cur="4"] .p-node:nth-child(4) .L, .pio[data-cur="5"] .p-node:nth-child(5) .L, .pio[data-cur="6"] .p-node:nth-child(6) .L { color: var(--amber); }
+.p-node .word { font-size: 36px; font-weight: 700; margin: 12px 0 10px; }
+.p-node .q { font-size: 28px; color: var(--mut); margin: 0 0 18px; line-height: 1.25; }
+.p-node .sw { font-size: 28px; line-height: 1.3; }
+.p-node .sw::before { content: ""; }
+.pio-sub { font-size: 56px; font-weight: 500; }
+.loop { width: 1640px; height: 90px; display: block; margin-top: 6px; }
+.loop path { stroke: var(--amber); stroke-width: 3; fill: none; stroke-dasharray: 12 10; }
+.slide.active .loop path { animation: flow 1s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -22; } }
+
+/* ---------- illusion ---------- */
+#sg { width: 1640px; height: 500px; display: block; }
+#sg .sg-h { font: 600 26px "B612", sans-serif; letter-spacing: .14em; fill: var(--amber); }
+#sg .sg-t { font: 500 31px "B612", sans-serif; fill: var(--mut); }
+#sg .sg-acc, #sg .sg-res { transform-box: view-box; transform-origin: 1100px 150px; }
+#sg .sg-felt { transform-box: view-box; transform-origin: 1400px 300px; }
+.slide.active #sg .sg-acc { animation: sg-acc 6s ease-in-out infinite; }
+.slide.active #sg .sg-res { animation: sg-res 6s ease-in-out infinite; }
+.slide.active #sg .sg-felt { animation: sg-felt 6s ease-in-out infinite; }
+.slide.active #sg .sg-acc-lbl { animation: sg-op 6s ease-in-out infinite; }
+#sg { height: 460px; }
+@keyframes sg-acc { 0%, 10% { transform: scaleX(0); } 40%, 80% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
+@keyframes sg-res { 0%, 10% { transform: rotate(0); } 40%, 80% { transform: rotate(24deg); } 100% { transform: rotate(0); } }
+@keyframes sg-felt { 0%, 10% { transform: rotate(0); } 40%, 80% { transform: rotate(-24deg); } 100% { transform: rotate(0); } }
+@keyframes sg-op { 0%, 10% { opacity: 0; } 40%, 80% { opacity: 1; } 100% { opacity: 0; } }
+.slide #sg .sg-acc { transform: scaleX(0); }
+
+/* ---------- close ---------- */
+.big { font-size: 104px; line-height: 1.05; font-weight: 700; margin: 0; text-transform: uppercase; }
+.close-sw { font-size: 52px; margin-top: 50px; }
+.sources { list-style: none; padding: 0; margin: 0; font-size: 30px; line-height: 1.35; }
+.sources li { margin-bottom: 16px; }
+.sources a { color: var(--cyan); text-decoration: none; border-bottom: 1.5px solid rgb(34 221 255 / .35); }
+.sources span { color: var(--mut); font-size: 26px; display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  /* the illusion diagram must still show its point: the tilted state */
+  .slide #sg .sg-acc, .slide #sg .sg-res, .slide #sg .sg-felt, .slide #sg .sg-acc-lbl { animation: none !important; }
+  .slide #sg .sg-acc { transform: scaleX(1); }
+  .slide #sg .sg-res { transform: rotate(24deg); }
+  .slide #sg .sg-felt { transform: rotate(-24deg); }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="pl" viewBox="0 0 40 40"><path d="M20 1 C22 1 23 3.5 23 6.5 L23 15 L39 23.5 L39 27 L23 22.5 L23 32 L28.5 36 L28.5 38.5 L20 36.5 L11.5 38.5 L11.5 36 L17 32 L17 22.5 L1 27 L1 23.5 L17 15 L17 6.5 C17 3.5 18 1 20 1 Z"/></symbol>
+</svg>
+<div class="progress"></div>
+<div class="counter"></div>
+<div class="notes-drawer" hidden></div>
+<main class="deck">
+
+<!-- ============================ TITLE ============================ -->
+<section class="slide" data-title="Fly the aircraft">
+  <div class="title-grid">
+    <div>
+      <div class="kicker rise">Aviation safety · for software engineers</div>
+      <h1 class="rise" style="--d:.15s">Fly the<br><span class="amber">aircraft.</span></h1>
+      <p class="sub rise" style="--d:.35s">Ten habits<br>from the cockpit</p>
+    </div>
+    <svg class="adi rise" style="--d:.5s" viewBox="0 0 600 600" aria-hidden="true">
+      <defs><clipPath id="adi-clip"><circle cx="300" cy="300" r="270"/></clipPath></defs>
+      <g clip-path="url(#adi-clip)">
+        <g class="horizon">
+          <rect x="-400" y="-500" width="1400" height="800" fill="#2a72c4"/>
+          <rect x="-400" y="300" width="1400" height="800" fill="#7a4a22"/>
+          <line x1="-400" y1="300" x2="1000" y2="300" stroke="#f2f2f2" stroke-width="4"/>
+          <g stroke="#f2f2f2" stroke-width="3" opacity=".7">
+            <line x1="250" y1="240" x2="350" y2="240"/><line x1="270" y1="270" x2="330" y2="270"/>
+            <line x1="250" y1="360" x2="350" y2="360"/><line x1="270" y1="330" x2="330" y2="330"/>
+            <line x1="230" y1="180" x2="370" y2="180"/><line x1="230" y1="420" x2="370" y2="420"/>
+          </g>
+        </g>
+      </g>
+      <circle cx="300" cy="300" r="270" fill="none" stroke="#3a3e44" stroke-width="14"/>
+      <path d="M140 300 H250 L275 325 L300 300 L325 325 L350 300 H460" fill="none" stroke="#000" stroke-width="16" stroke-linejoin="miter"/>
+      <path d="M140 300 H250 L275 325 L300 300 L325 325 L350 300 H460" fill="none" stroke="var(--yellow)" stroke-width="9" stroke-linejoin="miter"/>
+      <rect x="293" y="293" width="14" height="14" fill="var(--yellow)" stroke="#000" stroke-width="3"/>
+    </svg>
+  </div>
+  <aside class="notes">
+    <p><b>0:00 · 0.5 min.</b> Commercial aviation is one of the safest complex systems that people operate. It is not safe because pilots make no errors. It is safe because the system expects errors and catches them. Ten habits from the cockpit. The parallels are yours to draw.</p>
+    <p>Keys: arrows or clicker to move, <b>n</b> notes, <b>f</b> fullscreen, <b>v</b> 3D or flat view on the Swiss cheese slides.</p>
+  </aside>
+</section>
+
+<!-- ============================ OPENING: HOW SAFE ============================ -->
+<section class="slide" data-title="Walk, drive, train or fly" data-demo="safe" data-steps="3">
+  <div class="kicker">Opening · How safe is flying?</div>
+  <h2>Walk, drive, take the train or fly?</h2>
+  <div class="bars">
+    <div class="bar-row walk" data-v="18.9"><div class="bl">Walking</div><div class="track"><div class="fill"></div><span class="more">off the scale →</span></div><div class="bv" data-n>18.9</div></div>
+    <div class="bar-row car" data-v="1.1"><div class="bl">Car</div><div class="track"><div class="fill"></div><span class="more">off the scale →</span></div><div class="bv" data-n>1.1</div></div>
+    <div class="bar-row rail" data-v="0.2"><div class="bl">Train</div><div class="track"><div class="fill"></div><span class="more">off the scale →</span></div><div class="bv" data-n>0.2</div></div>
+    <div class="bar-row plane" data-v="0"><div class="bl">Plane</div><div class="track"><div class="fill"></div><span class="more">off the scale →</span></div><div class="bv" data-n>0.0</div></div>
+  </div>
+  <div class="bars-axis"><span>killed per billion passenger-km · Great Britain · 2015–2024</span><span class="zoom" data-zoom>scale 0–20</span></div>
+  <p class="every" data-step="3">Fly every day for <b class="amber">23,000 years.</b><small>before a crash that kills everyone on board · IATA, 2021–2025</small></p>
+  <aside class="notes">
+    <p><b>0:30 · 1.5 min.</b> Start from afar. The bars are empty. Ask the room first: per kilometre, how much more dangerous is walking than flying?</p>
+    <p>The bars: people killed per billion passenger-kilometres in Great Britain, the 10-year average from the Department for Transport (table RAS0203, 2015–2024). Walking: 18.9. Car: 1.1. Train (National Rail passengers): 0.2. Air: 0.0, because it rounds to zero at one decimal place every year in the table. Click 1: the bars.</p>
+    <p>If someone asks: road and air count a death within 30 days. Rail counts a death within one year, on the National Rail mainline, and leaves out suicides, trespass and level crossings.</p>
+    <p>Click 2: zoom in 16 times, so that the car fills the scale. Walking goes off the chart, the train is a short bar, and the plane is still a line.</p>
+    <p>Click 3: IATA's fatality risk for airlines, 2021–2025, is 0.12 "full-loss equivalents" per million flights. That is about one crash that kills everyone on board per 8 million flights: one flight a day for about 23,000 years. 2025 was a bad year (0.17), and that still gives about 16,000 years.</p>
+    <p>Per hour of travel the gap is smaller, because an aircraft covers a long distance each hour. Flying is still safer than driving or walking.</p>
+  </aside>
+</section>
+
+<!-- ============================ OPENING: NOT EVERY ACCIDENT KILLS ============================ -->
+<section class="slide accs" data-title="51 accidents" data-demo="zoom" data-steps="2">
+  <div class="kicker">Opening · One year of airline flying</div>
+  <h2>2025: 51 airline accidents.</h2>
+  <canvas id="fleet" width="3280" height="1120" aria-label="51 accidents, then 38.7 million flights as one grey square"></canvas>
+  <p class="fleet-cap"><span class="c1"><span class="red">8 fatal.</span> <span class="amber">43: nobody died.</span></span><span class="c2">38.7 million flights. <span class="red">51 accidents.</span></span></p>
+  <aside class="notes">
+    <p><b>2:00 · 1.25 min.</b> IATA counted 51 accidents in 2025. Click 1: 8 of them were fatal (394 people died on board, most of them in two crashes). In the other 43, nobody died.</p>
+    <p>Click 2: now add the flights that ended normally. Each flight is one cell, so the grey square has 38.7 million cells. The 51 accidents are in the middle, and at this scale they are smaller than one pixel.</p>
+    <p>Aviation investigates the events in which nobody died, because they are free lessons. Below the accidents and incidents there are voluntary reports: NASA's Aviation Safety Reporting System now receives more than 10,000 reports a month from US pilots, controllers, mechanics and cabin crew.</p>
+  </aside>
+</section>
+
+<!-- ============================ OPENING: AIR CANADA 759 ============================ -->
+<section class="slide" data-title="Air Canada 759" data-demo="ac" data-steps="2">
+  <div class="kicker">Opening · SFO, 23:56</div>
+  <h2>San Francisco, 7 July 2017</h2>
+  <div class="ac-head">
+    <span>Air Canada 759 · A320 · night · cleared to land on 28R</span>
+    <span class="ac-read">ALT <b data-alt>—</b> ft <b class="ac-st" data-acs></b></span>
+  </div>
+  <svg id="ac" viewBox="0 0 1640 400" aria-label="Top view: the aircraft lines up with taxiway C, where four aircraft wait, and goes around at about 60 ft">
+    <rect x="0" y="40" width="1640" height="80" fill="#0b0c0e"/>
+    <g data-lights="twy"></g>
+    <text class="ac-lbl" x="24" y="30">TAXIWAY C</text>
+    <rect x="0" y="180" width="1640" height="96" fill="#15171a"/>
+    <line x1="0" y1="228" x2="1640" y2="228" stroke="#f2f2f2" stroke-width="4" stroke-dasharray="40 30" opacity=".6"/>
+    <g data-lights="rwy"></g>
+    <text class="ac-lbl" x="24" y="168">RUNWAY 28R</text>
+    <rect x="0" y="316" width="1640" height="70" fill="#050505" stroke="#3a3e44" stroke-width="2" stroke-dasharray="10 10"/>
+    <g stroke="#4a2222" stroke-width="8"><path d="M300 330 L340 372 M340 330 L300 372"/><path d="M800 330 L840 372 M840 330 L800 372"/><path d="M1300 330 L1340 372 M1340 330 L1300 372"/></g>
+    <text class="ac-lbl" x="24" y="306">RUNWAY 28L · closed · lights off</text>
+    <g fill="#a3a9b0">
+      <g transform="translate(560 80) rotate(90)"><use href="#pl" x="-30" y="-30" width="60" height="60"/></g>
+      <g transform="translate(730 80) rotate(90)"><use href="#pl" x="-30" y="-30" width="60" height="60"/></g>
+      <g transform="translate(900 80) rotate(90)"><use href="#pl" x="-30" y="-30" width="60" height="60"/></g>
+      <g transform="translate(1070 80) rotate(90)"><use href="#pl" x="-30" y="-30" width="60" height="60"/></g>
+    </g>
+    <g data-acp>
+      <g data-shadow fill="#000" opacity=".55"><use href="#pl" x="-40" y="-40" width="80" height="80"/></g>
+      <g data-body fill="#f2f2f2"><use href="#pl" x="-40" y="-40" width="80" height="80"/></g>
+    </g>
+  </svg>
+  <div class="ladder" data-step="2">
+    <div class="i"><h3>Incident</h3><p>could affect safety</p></div>
+    <div class="si hit"><h3>Serious incident</h3><p>an accident almost happened</p><p class="who">AC759 · nobody hurt</p></div>
+    <div class="a"><h3>Accident</h3><p>death, serious injury or major damage</p></div>
+  </div>
+  <aside class="notes">
+    <p><b>3:15 · 1.25 min.</b> Runway 28L was closed for the night, and its lights were off. The crew saw two lit surfaces, took runway 28R for 28L, and lined up with taxiway C, where four airliners waited for takeoff.</p>
+    <p>Click 1: the approach. The aircraft passed over the first waiting aircraft at about 100 ft. A pilot on the taxiway called on the radio, and the crew went around. The lowest point was about 60 ft, over the second aircraft (NTSB report AIR-18/01).</p>
+    <p>Click 2: none of the 140 people on board was hurt, and no aircraft was damaged. It was a serious incident. It could have been one of the worst accidents in aviation history, and the NTSB investigated it in full.</p>
+    <p>The ICAO definitions (Annex 13). An incident is an event that affects, or could affect, safety. A serious incident is an incident in which an accident almost happened. An accident has a death, a serious injury or major damage to the aircraft. The only difference between a serious incident and an accident is the result.</p>
+    <p>This is how aviation learns: from the events in which nobody died.</p>
+  </aside>
+</section>
+
+<!-- ============================ OPENING: SWISS CHEESE ============================ -->
+<section class="slide" data-title="Swiss cheese" data-demo="swiss" data-steps="1">
+  <div class="kicker">Opening · Swiss cheese</div>
+  <h2>One failure is not enough.</h2>
+  <canvas id="swiss" width="3280" height="1040" data-no-nav></canvas>
+  <div class="row" style="margin-top:22px">
+    <button class="btn" data-act="align">Align the holes</button>
+    <button class="btn" data-act="reset">Reset</button>
+    <span class="hint">drag a slice · V flat view</span>
+    <div class="stat">hazards <b data-hz>0</b> · accidents <b class="red" data-inc>0</b></div>
+  </div>
+  <p class="cook"><b>Cook #3</b>Catastrophe needs multiple failures. <b style="margin-left:24px">#5</b>The system always runs degraded.</p>
+  <aside class="notes">
+    <p><b>4:30 · 1.5 min.</b> James Reason's Swiss cheese model. Each layer has holes, and the holes move. A hazard becomes an accident only when the holes align. Air Canada 759 got through several layers. The last one held: a radio call and a go-around.</p>
+    <p>Let it run. Each hazard flies along the dashed line. Most stop at some slice, and the slice flashes. A slice turns red for a moment when a hazard gets through its hole.</p>
+    <p>Drag a slice with the mouse to move its holes. When a hole in every slice is on the line, a hazard gets through: an accident. Click (or press "Align the holes") to do it in one step. Press V to switch between the 3D view and the flat side view; the flat view shows the gaps on the hazard line.</p>
+    <p>Richard Cook, "How Complex Systems Fail" (about 1998): a catastrophe needs several failures (#3), and the system always runs with some defects (#5). The next ten points are layers that pilots add.</p>
+  </aside>
+</section>
+
+<!-- ============================ 01 TWO PILOTS ============================ -->
+<section class="slide mid" data-title="Two pilots">
+  <div class="kicker">01 / 10 · Two pilots</div>
+  <h2>Why do we need two pilots?</h2>
+  <p class="spare" data-step="1">A spare, in case one falls ill? <span class="amber" data-step="2">Yes. But mostly:</span></p>
+  <div class="seats" data-step="2">
+    <div class="seat">
+      <div class="tag amber">PF</div>
+      <div class="what">Pilot flying. Flies.</div>
+    </div>
+    <div class="seat pm">
+      <div class="tag cyan">PM</div>
+      <div class="what">Pilot monitoring. Watches. Calls out.</div>
+    </div>
+  </div>
+  <p class="cook" data-step="2"><b>Cook #9</b>Each operator has two jobs: produce, and defend against failure.</p>
+  <aside class="notes">
+    <p><b>6:30 · 1.5 min.</b> Ask the room and wait for answers. Most people say: a spare pilot, in case one falls ill. Click 1: that answer.</p>
+    <p>Click 2: yes, but that is not the main reason. Both pilots can fly. For each flight, one is the pilot flying (PF), and the other is the pilot monitoring (PM). The PM does not fly. The PM watches the aircraft and the PF, runs the checklists, talks to ATC, and calls out each deviation: "Speed." "Glideslope."</p>
+    <p>The captain is not always the PF. On many sectors the first officer flies, and the captain monitors.</p>
+    <p>Cook #9: each operator produces and defends at the same time. Aviation gives the two jobs to two people.</p>
+  </aside>
+</section>
+
+<section class="slide mid" data-title="Dual autopilot" data-demo="ap" data-steps="1">
+  <div class="kicker">01 / 10 · Two pilots</div>
+  <h2>Autopilots check each other too.</h2>
+  <div class="ap">
+    <div class="chan"><div class="lbl">CMD A</div><div class="val" data-a>+2.00°</div><div class="unit">pitch command</div></div>
+    <div class="cmp"><span class="arrows">⇄</span><span class="delta" data-d>Δ 0.00°</span><br>limit 0.50°</div>
+    <div class="chan"><div class="lbl">CMD B</div><div class="val" data-b>+2.00°</div><div class="unit">pitch command</div></div>
+  </div>
+  <div class="ap-banner">AUTOPILOT DISCONNECT</div>
+  <div class="row">
+    <button class="btn" data-act="fail">Fail channel B</button>
+    <button class="btn" data-act="reset">Reset</button>
+    <p class="sw" style="margin-left:40px">two sources · compare · stop on disagreement</p>
+  </div>
+  <aside class="notes">
+    <p><b>8:00 · 1.5 min. Optional:</b> skip it by default (the previous slide makes the point) and show it only if you are ahead of time. Skipping it gives you 1.5 minutes of buffer. For a CAT III autoland in fog, the crew engages both autopilots. Each channel computes its own commands, and the two channels compare them.</p>
+    <p>Click (or press "Fail channel B"). B drifts. When A and B disagree, the system does not guess which one is right. It disconnects and gives the aircraft to the humans. This is "fail-passive". With three channels the system can vote and continue: "fail-operational".</p>
+  </aside>
+</section>
+
+<!-- ============================ 02 CRM ============================ -->
+<section class="slide mid" data-title="Tenerife">
+  <div class="kicker">02 / 10 · Crew Resource Management</div>
+  <h2>Tenerife, 27 March 1977</h2>
+  <div class="cvr typed seq">
+    <span class="ln" style="--i:0"><span class="t">17:06:32</span><span class="who">ENGINEER</span>Is he not clear, then?</span>
+    <span class="ln" style="--i:1"><span class="t">17:06:34</span><span class="who capt">CAPTAIN</span>What do you say?</span>
+    <span class="ln" style="--i:2"><span class="t">17:06:34</span><span class="who">ENGINEER</span>Is he not clear, that Pan American?</span>
+    <span class="ln" style="--i:3"><span class="t">17:06:34</span><span class="who capt">CAPTAIN</span>Oh, yes.</span>
+  </div>
+  <p class="cvr-src">KLM 4805 cockpit voice recorder · translated from Dutch · takeoff roll already started</p>
+  <p class="verdict red" data-step="1">Seconds later: collision. 583 dead.</p>
+  <aside class="notes">
+    <p><b>9:30 · 1 min.</b> Fog on the runway. The KLM captain, the airline's chief training pilot, started the takeoff without clearance. The Pan Am 747 was still on the runway.</p>
+    <p>During the takeoff roll, the flight engineer heard a radio call and asked twice if Pan Am was clear. The captain answered "Oh, yes", with emphasis. The engineer did not ask again. (Translated from the Dutch cockpit voice recording.)</p>
+    <p>Click. The deadliest accident in aviation history. United 173 (1978) had the same pattern: the crew saw the fuel go down and did not challenge the captain. Crew Resource Management (CRM) training came from these accidents.</p>
+  </aside>
+</section>
+
+<section class="slide" data-title="Authority gradient" data-demo="grad" data-steps="3">
+  <div class="kicker">02 / 10 · Crew Resource Management</div>
+  <h2>The authority gradient</h2>
+  <div class="grad">
+    <svg aria-hidden="true"><line data-line x1="250" y1="260" x2="850" y2="260" stroke="#3a3e44" stroke-width="6"/></svg>
+    <div class="who-box" data-capt style="left:250px;top:260px">CAPT</div>
+    <div class="who-box fo" data-fo style="left:850px;top:260px">F/O<span class="bubble" data-bubble>Are we cleared?</span></div>
+    <div class="grad-state" data-state></div>
+  </div>
+  <label class="slider">flat <input type="range" min="0" max="100" value="35" data-range> steep</label>
+  <p class="sw">Can the first officer say “Stop”?</p>
+  <p class="cook"><b>Cook #16</b>Safety is a property of the system, not of one person.</p>
+  <aside class="notes">
+    <p><b>10:30 · 1.5 min.</b> Click 1: a steep gradient, and the first officer does not speak. Click 2: a flat gradient, and nobody decides. Click 3: back to shallow. You can also drag the slider. CRM aims for a shallow gradient. The captain decides, and anyone can say "stop".</p>
+    <p>CRM gives the first officer a script for this: state the concern, state the problem, propose an action, and ask for agreement. If the captain does not respond, say it again, louder.</p>
+    <p>Cook #16: the best captain is not safe if nobody can correct the captain.</p>
+  </aside>
+</section>
+
+<!-- ============================ 03 BRIEFING ============================ -->
+<section class="slide mid" data-title="Briefing">
+  <div class="kicker">03 / 10 · Briefings and SOPs</div>
+  <h2>Brief the abort before you start.</h2>
+  <div class="brief typed" data-on="1">
+    <span class="ln head" style="--i:0">APPROACH BRIEF · ILS 28R</span>
+    <span class="ln" style="--i:1"><span class="k">PLAN</span>ILS 28R · flaps full · autobrake 2</span>
+    <span class="ln" style="--i:2"><span class="k">THREATS</span>gusts 25 kt · wet runway · night</span>
+    <span class="ln" style="--i:3"><span class="k">WATCH</span>speed +10/−5 kt · glideslope</span>
+    <span class="ln abort" style="--i:4"><span class="k">ABORT</span>not stable at 1000 ft → go around</span>
+    <span class="ln" style="--i:5"><span class="k">ROLES</span>F/O flies · captain monitors</span>
+  </div>
+  <p class="cook"><b>Cook #12</b>Prepare the retreat path before you need it.</p>
+  <aside class="notes">
+    <p><b>12:00 · 1.5 min.</b> Before each departure and approach, the crew briefs: the plan, the threats, and what to do if the plan fails. The missed-approach procedure is briefed before the approach, not during it.</p>
+    <p>Click: the ABORT line. The crew decides when to stop before the approach starts, while nobody is under pressure.</p>
+    <p>Standard operating procedures make each pilot predictable to the other: the PM knows what the PF will do next, so a deviation is visible.</p>
+    <p>The checklist itself came from a crash: the Boeing Model 299 in 1935, flown by an expert crew who left the gust lock engaged.</p>
+  </aside>
+</section>
+
+<!-- ============================ 04 CROSS-CHECK ============================ -->
+<section class="slide kw mid" data-title="Kegworth" data-demo="steps">
+  <div class="kicker">04 / 10 · Cross-check</div>
+  <h2>Kegworth, 1989</h2>
+  <div class="engines">
+    <div class="gauge e1">
+      <svg viewBox="0 0 360 260" aria-hidden="true">
+        <path class="face" d="M30 200 A150 150 0 0 1 330 200 Z" fill="#0b0c0e" stroke="#3a3e44" stroke-width="4"/>
+        <path d="M250 70 A150 150 0 0 1 330 200" fill="none" stroke="#ff3333" stroke-width="10"/>
+        <g class="needle"><g class="jit"><line x1="180" y1="200" x2="180" y2="70" stroke="#f2f2f2" stroke-width="8" stroke-linecap="round"/></g></g>
+        <circle cx="180" cy="200" r="14" fill="#f2f2f2"/>
+        <text x="180" y="245" text-anchor="middle" fill="#a3a9b0" font-family="B612" font-size="26">VIBRATION</text>
+      </svg>
+      <div class="name">ENG 1 · LEFT</div>
+      <div class="state"></div>
+    </div>
+    <div class="gauge e2">
+      <svg viewBox="0 0 360 260" aria-hidden="true">
+        <path class="face" d="M30 200 A150 150 0 0 1 330 200 Z" fill="#0b0c0e" stroke="#3a3e44" stroke-width="4"/>
+        <path d="M250 70 A150 150 0 0 1 330 200" fill="none" stroke="#ff3333" stroke-width="10"/>
+        <g class="needle"><g class="jit"><line x1="180" y1="200" x2="180" y2="70" stroke="#f2f2f2" stroke-width="8" stroke-linecap="round"/></g></g>
+        <circle cx="180" cy="200" r="14" fill="#f2f2f2"/>
+        <text x="180" y="245" text-anchor="middle" fill="#a3a9b0" font-family="B612" font-size="26">VIBRATION</text>
+      </svg>
+      <div class="name">ENG 2 · RIGHT</div>
+      <div class="state"></div>
+    </div>
+    <div style="flex:1">
+      <p class="kw-q">Smoke. Shaking.<br>Which engine?</p>
+      <ul class="kw-steps">
+        <li data-step="1"><b>1</b>“Which one is it?”<br><span class="mut">“It’s the le… it’s the right one.”</span><br>ENG 2 shut down.</li>
+        <li data-step="2"><b>2</b>The shaking stops. It looks right.</li>
+        <li data-step="3"><b>3</b>On approach, ENG 1 fails.<br><span class="red">47 dead.</span></li>
+      </ul>
+    </div>
+  </div>
+  <aside class="notes">
+    <p><b>13:30 · 1.5 min.</b> British Midland 92, a Boeing 737-400. Ask the room first: smoke in the cabin, the airframe shakes. Which engine? Here you can see the vibration gauges. The crew did not look at them; they were small and hard to read.</p>
+    <p>Click 1: a fan blade broke in the left engine. The captain asked "Which one is it?", and the first officer answered "It's the le… it's the right one." That is from the cockpit voice recorder (AAIB report 4/1990). The crew shut down the right engine.</p>
+    <p>Click 2: when they reduced power, the vibration of the damaged engine decreased and the smoke cleared. The wrong action looked right. Nobody checked the small vibration gauges.</p>
+    <p>Click 3: on final approach, more power, and the damaged engine failed. The left gauge showed the problem from the start. Today, before a pilot moves a fire handle or a fuel cutoff, the other pilot must look and confirm: "Engine 1, confirm?" "Confirmed."</p>
+  </aside>
+</section>
+
+<!-- ============================ 05 HAZARDOUS ATTITUDES ============================ -->
+<section class="slide" data-title="Hazardous attitudes">
+  <div class="kicker">05 / 10 · Hazardous attitudes</div>
+  <h2>Five hazardous attitudes</h2>
+  <div class="atts">
+    <div class="att rise" style="--d:.1s" data-on="1"><div class="in">
+      <div class="face"><h3>Anti-<br>authority</h3><p class="sw">“That rule is not for me.”</p></div>
+      <div class="face back"><div class="lbl">Anti-authority</div><p>Follow the rules. They are usually right.</p></div></div></div>
+    <div class="att rise" style="--d:.2s" data-on="2"><div class="in">
+      <div class="face"><h3>Impulsivity</h3><p class="sw">“Do something. Now!”</p></div>
+      <div class="face back"><div class="lbl">Impulsivity</div><p>Not so fast. Think first.</p></div></div></div>
+    <div class="att rise" style="--d:.3s" data-on="3"><div class="in">
+      <div class="face"><h3>Invulner&shy;ability</h3><p class="sw">“It won’t happen to me.”</p></div>
+      <div class="face back"><div class="lbl">Invulnerability</div><p>It could happen to me.</p></div></div></div>
+    <div class="att rise" style="--d:.4s" data-on="4"><div class="in">
+      <div class="face"><h3>Macho</h3><p class="sw">“I can land in this.”</p></div>
+      <div class="face back"><div class="lbl">Macho</div><p>Taking chances is foolish.</p></div></div></div>
+    <div class="att rise" style="--d:.5s" data-on="5"><div class="in">
+      <div class="face"><h3>Resignation</h3><p class="sw">“What’s the use?”</p></div>
+      <div class="face back"><div class="lbl">Resignation</div><p>I am not helpless. I can make a difference.</p></div></div></div>
+  </div>
+  <p class="cook"><b>Cook #10</b>Every action is a gamble. The landing that worked was still a gamble.</p>
+  <aside class="notes">
+    <p><b>15:00 · 2.5 min.</b> The FAA Pilot's Handbook of Aeronautical Knowledge (chapter 2) names five hazardous attitudes, and pilots learn one antidote phrase for each. Ask the room: which one do you recognise in yourself?</p>
+    <p>Each click flips one card to its antidote.</p>
+    <p>Cook #10: a good result does not prove a good decision. We remember the risky landings that worked and call them "fine".</p>
+  </aside>
+</section>
+
+<!-- ============================ 06 GET-THERE-ITIS ============================ -->
+<section class="slide" data-title="Go-around" data-demo="ga" data-steps="3">
+  <div class="kicker">06 / 10 · Get-there-itis</div>
+  <h2>A go-around is not a failure.</h2>
+  <svg id="ga" viewBox="0 0 1640 440" aria-label="Approach path with a 1000 ft stabilisation gate">
+    <line x1="1180" y1="404" x2="1620" y2="404" stroke="#a3a9b0" stroke-width="10"/>
+    <g stroke="#000000" stroke-width="4"><line x1="1220" y1="404" x2="1260" y2="404"/><line x1="1320" y1="404" x2="1360" y2="404"/><line x1="1420" y1="404" x2="1460" y2="404"/><line x1="1520" y1="404" x2="1560" y2="404"/></g>
+    <path class="path" d="M60 150 L1200 404"/>
+    <text class="ias" data-ias x="60" y="44">IAS — · target 140 kt</text>
+    <line class="gate" data-gate x1="820" y1="20" x2="820" y2="420"/>
+    <text class="gate-lbl" x="836" y="44">1000 ft gate</text>
+    <text class="status" data-status x="1260" y="118"></text>
+    <g class="check" data-check>
+      <text x="1260" y="170">· on path</text>
+      <text x="1260" y="215">· on speed</text>
+      <text x="1260" y="260">· configured</text>
+    </g>
+    <g data-plane>
+      <path d="M-56 0 L30 -6 Q52 -6 60 0 Q52 6 30 6 L-56 6 Z" fill="#f2f2f2"/>
+      <path d="M-50 -2 L-62 -24 L-44 -24 L-30 -4 Z" fill="#ff9f1a"/>
+      <path d="M-10 2 L-28 22 L-12 22 L14 4 Z" fill="#a3a9b0"/>
+    </g>
+  </svg>
+  <div class="row" style="margin-top:20px">
+    <button class="btn" data-act="stable">Stable approach</button>
+    <button class="btn" data-act="unstable">Unstable approach</button>
+  </div>
+  <p class="fsf" data-step="3">In reality, only <b>about 3%</b> of unstable approaches go around.</p>
+  <p class="cook"><b>Cook #11</b>The person at the sharp end settles the risk trade-off. Under pressure.</p>
+  <aside class="notes">
+    <p><b>17:30 · 2.5 min.</b> "Get-there-itis", or plan continuation bias: the closer you are to the goal, the harder it is to stop. The Flight Safety Foundation's approach-and-landing accident reduction work (ALAR) identifies unstabilised approaches that continue to land as a major factor in these accidents.</p>
+    <p>Airlines set stabilised-approach criteria: on the path, at the target speed, configured, by 1000 ft in cloud. Click 1: a stable approach. Click 2: an unstable one (high and fast); at the gate, the checklist fails, and the crew goes around. No discussion, and nobody blames the crew.</p>
+    <p>Click 3: the uncomfortable number. Flight Safety Foundation research (the go-around decision-making project) found that only about 3% of unstable approaches end in a go-around. The rule exists; the bias wins anyway. That is why the criteria must be simple and set in advance.</p>
+    <p>Cook #11: the organisation does not say how much risk is acceptable, so the crew decides under pressure. The gate makes the decision before the pressure starts.</p>
+  </aside>
+</section>
+
+<!-- ============================ 07 FLY AHEAD ============================ -->
+<section class="slide" data-title="Fly ahead">
+  <div class="kicker">07 / 10 · Situational awareness</div>
+  <h2>Fly ahead of the aircraft.</h2>
+  <svg id="ahead" viewBox="0 0 1640 330" aria-label="Fuel on board while holding, with a projection that reaches final reserve fuel">
+    <line x1="0" y1="250" x2="1640" y2="250" stroke="#ff3333" stroke-width="2" stroke-dasharray="6 8"/>
+    <text x="0" y="236">final reserve · 2.4 t</text>
+    <line x1="1000" y1="20" x2="1000" y2="320" stroke="#3a3e44" stroke-width="3"/>
+    <text x="1012" y="318">now</text>
+    <line x1="1500" y1="276" x2="1500" y2="288" stroke="#a3a9b0" stroke-width="3"/>
+    <text x="1500" y="324" text-anchor="middle">+30 min</text>
+    <path class="past" data-past pathLength="1" d=""/>
+    <g class="fut" data-step="3">
+      <path class="future" data-future d=""/>
+      <circle data-hit cx="0" cy="250" r="14" fill="#ff3333"/>
+      <text data-hit-lbl x="0" y="210" style="fill:#ff3333">MAYDAY FUEL</text>
+    </g>
+  </svg>
+  <div class="sa">
+    <div data-step="1"><h3>Perceive</h3><p>5.4 t on board</p></div>
+    <div data-step="2"><h3>Comprehend</h3><p>holding burns more than planned</p></div>
+    <div data-step="3"><h3>Project</h3><p>in 25 min: below reserve</p></div>
+  </div>
+  <p class="cook"><b>Cook #6</b>Catastrophe is always just around the corner.</p>
+  <aside class="notes">
+    <p><b>20:00 · 2 min.</b> A pilot "behind the aircraft" only reacts to what already happened. A pilot "ahead of the aircraft" knows where the aircraft will be in two minutes, and configures for it early.</p>
+    <p>Endsley's three levels of situational awareness. Click 1: perceive the data. Click 2: comprehend what it means. Click 3: project the next state.</p>
+    <p>The chart: a wide-body aircraft in a holding pattern, with illustrative numbers. 5.4 tonnes on board looks like a lot. The trend says that in about 25 minutes the fuel goes below the final reserve, and the crew must declare "MAYDAY FUEL". A crew that is ahead of the aircraft decides to divert now, while it still has options.</p>
+    <p>Cook #6: catastrophe is always just around the corner, so the projection matters more than the current value. Experts look for early signs of degradation, before the failure is visible.</p>
+  </aside>
+</section>
+
+<!-- ============================ 08 ONE CHANNEL ============================ -->
+<section class="slide" data-title="Alert storm" data-demo="storm">
+  <div class="storm-head">
+    <div>
+      <div class="kicker">08 / 10 · One channel</div>
+      <h2>Count the red alerts.</h2>
+    </div>
+    <button class="btn" data-act="start">▶ Start</button>
+  </div>
+  <div class="storm">
+    <div class="storm-idle">12 seconds · count only the red ones · sound on</div>
+    <div class="storm-result" hidden>
+      <div>Red alerts: <span class="red" data-red>0</span></div>
+      <div>Beeps: <span class="amber" data-beeps>0</span></div>
+      <div class="q">Did you see the gray “ALT HOLD disengaged”?</div>
+    </div>
+  </div>
+  <p class="af447" data-step="2">Air France 447, 2009: the stall warning sounded for <span class="red">54 seconds</span> without a break.<br>The crew never identified the stall.</p>
+  <aside class="notes">
+    <p><b>22:00 · 2 min.</b> Click 1 (or Start). The room counts the red alerts for 12 seconds. A beep plays the whole time. One gray alert in the middle is the real problem: the autopilot altitude hold disengaged.</p>
+    <p>Then ask: how many red? How many beeps? Who saw the gray one? Attention is a single channel. At capacity, the brain sheds what it does not attend to. Pilots often say that hearing goes first: they did not hear loud alarms. Flight-simulator studies show this as "inattentional deafness" (Dehais et al.): under high visual load, many pilots miss an auditory alarm completely.</p>
+    <p>Click 2: Air France 447. The BEA final report (2012) states that the stall warning sounded continuously for 54 seconds, and that the crew never formally identified the stall. Press reports count about 75 stall warnings in total on the voice recorder.</p>
+  </aside>
+</section>
+
+<section class="slide center" data-title="Aviate, navigate, communicate">
+  <div class="kicker">08 / 10 · One channel</div>
+  <div class="anc">
+    <div class="rise" style="--d:.2s"><div class="n">1</div><div class="w">Aviate.</div></div>
+    <div class="rise" style="--d:.7s"><div class="n">2</div><div class="w">Navigate.</div></div>
+    <div class="rise" style="--d:1.2s"><div class="n">3</div><div class="w">Communicate.</div></div>
+  </div>
+  <p class="e401" data-step="1">Eastern 401, 1972: the whole flight crew watched one light bulb. Nobody flew.</p>
+  <p class="cook"><b>Cook #8</b>After the crash, the important alarm looks obvious. It was not.</p>
+  <aside class="notes">
+    <p><b>24:00 · 1 min.</b> When the channel is full, pilots shed tasks in a fixed order. First fly the aircraft. Then navigate. Then talk.</p>
+    <p>In an emergency, one pilot flies the aircraft and does nothing else. The other pilot works the problem.</p>
+    <p>Click: Eastern 401. A landing-gear light bulb failed. Both pilots and the flight engineer worked on the bulb. The autopilot altitude hold disengaged, and the aircraft descended slowly into the Everglades.</p>
+    <p>Cook #8, hindsight bias: ask "why did it make sense to them?", not "why did they ignore it?"</p>
+  </aside>
+</section>
+
+<!-- ============================ 09 PIOSEE ============================ -->
+<section class="slide pio mid" data-title="PIOSEE">
+  <div class="kicker">09 / 10 · Decisions under stress</div>
+  <h2>PIOSEE <span class="mut pio-sub" data-step="1">· Qantas 32, 4 Nov 2010</span></h2>
+  <div class="piosee">
+    <div class="p-node" style="--k:0"><div class="L">P</div><div class="word">Problem</div><p class="q">What is broken?</p><p class="sw" data-step="1">Engine 2 bursts. The wing is hit.</p></div>
+    <div class="p-node" style="--k:1"><div class="L">I</div><div class="word">Information</div><p class="q">What do we know?</p><p class="sw" data-step="2">Dozens of failures. Look at the wing.</p></div>
+    <div class="p-node" style="--k:2"><div class="L">O</div><div class="word">Options</div><p class="q">What can we do?</p><p class="sw" data-step="3"><span class="red">land now, heavy ✗</span><br>hold, work the checklists</p></div>
+    <div class="p-node" style="--k:3"><div class="L">S</div><div class="word">Select</div><p class="q">Pick one. Say it.</p><p class="sw" data-step="4">“Hold. Then land at Changi.”</p></div>
+    <div class="p-node" style="--k:4"><div class="L">E</div><div class="word">Execute</div><p class="q">One change at a time</p><p class="sw" data-step="5">Overweight landing. Stops on the runway.</p></div>
+    <div class="p-node" style="--k:5"><div class="L">E</div><div class="word">Evaluate</div><p class="q">Did it work?</p><p class="sw" data-step="6">Engine 1 will not shut down. <span class="amber">New loop.</span></p></div>
+  </div>
+  <svg class="loop" viewBox="0 0 1640 90" aria-hidden="true"><path d="M1500 0 V40 Q1500 70 1470 70 H170 Q140 70 140 40 V8"/><path d="M128 22 L140 4 L152 22"/></svg>
+  <aside class="notes">
+    <p><b>25:00 · 2 min.</b> A decision framework from airline training. The crew does not do the first action that comes to mind. Problem, Information, Options, Select, Execute, Evaluate, and then the loop starts again.</p>
+    <p>Six clicks: Qantas 32, an Airbus A380 out of Singapore, one letter at a time. Problem: about four minutes after takeoff, a turbine disc in engine 2 broke apart, and fragments went through the left wing. Information: the aircraft showed a long list of failure messages (fuel leaks, hydraulics, flight controls, brakes), and a pilot went into the cabin to look at the wing. Options: land at once, heavy and with damage that nobody understood yet, or hold near Singapore and work through the checklists. Select: hold, and say it aloud. The crew worked through the checklists for about 50 minutes, on autopilot, and calculated the landing distance with the failures. Execute: an overweight landing at Changi; the aircraft stopped on the runway. Evaluate: engine 1 did not shut down, fuel was leaking near hot brakes, so the crew kept the passengers on board for about an hour, until the fire service made it safe. A new problem, so a new loop.</p>
+    <p>Nobody on board was hurt.</p>
+    <p>For a real emergency, pilots first do the memory items (aviate). PIOSEE is for the time after the aircraft is under control.</p>
+  </aside>
+</section>
+
+<!-- ============================ 10 ILLUSIONS ============================ -->
+<section class="slide" data-title="Somatogravic illusion">
+  <div class="kicker">10 / 10 · Illusions</div>
+  <h2>Level flight. It feels like a climb.</h2>
+  <svg id="sg" viewBox="0 0 1640 500" aria-label="Somatogravic illusion: the attitude indicator shows level flight, the inner ear feels a nose-up climb">
+    <defs>
+      <clipPath id="sg-clip"><circle cx="360" cy="280" r="170"/></clipPath>
+      <marker id="sg-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker>
+    </defs>
+    <text class="sg-h" x="360" y="50" text-anchor="middle">INSTRUMENT</text>
+    <g clip-path="url(#sg-clip)">
+      <rect x="150" y="80" width="420" height="200" fill="#2a72c4"/>
+      <rect x="150" y="280" width="420" height="200" fill="#7a4a22"/>
+      <line x1="150" y1="280" x2="570" y2="280" stroke="#f2f2f2" stroke-width="4"/>
+    </g>
+    <circle cx="360" cy="280" r="170" fill="none" stroke="#3a3e44" stroke-width="12"/>
+    <path d="M250 280 H320 L340 298 L360 280 L380 298 L400 280 H470" fill="none" stroke="#ff9f1a" stroke-width="8" stroke-linejoin="round"/>
+    <text class="sg-t" x="360" y="488" text-anchor="middle">level · accelerating</text>
+
+    <line x1="820" y1="30" x2="820" y2="480" stroke="#3a3e44" stroke-width="3"/>
+
+    <text class="sg-h" x="1230" y="50" text-anchor="middle">INNER EAR</text>
+    <line x1="1100" y1="150" x2="1100" y2="400" stroke="#a3a9b0" stroke-width="6" marker-end="url(#sg-arr)"/>
+    <text class="sg-t" x="1112" y="440">gravity</text>
+    <g class="sg-acc"><line x1="1100" y1="150" x2="980" y2="150" stroke="#22ddff" stroke-width="6" marker-end="url(#sg-arr)"/></g>
+    <text class="sg-t sg-acc-lbl" x="850" y="130" style="fill:#22ddff">inertia (felt)</text>
+    <g class="sg-res"><line x1="1100" y1="150" x2="1100" y2="420" stroke="#ff9f1a" stroke-width="6" stroke-dasharray="14 10" marker-end="url(#sg-arr)"/></g>
+    <text class="sg-t sg-acc-lbl" x="880" y="470" style="fill:#ff9f1a">felt “down”</text>
+    <line x1="1260" y1="300" x2="1560" y2="300" stroke="#a3a9b0" stroke-width="3"/>
+    <text class="sg-t" x="1566" y="309">level</text>
+    <g class="sg-felt">
+      <path d="M1330 300 L1430 293 Q1458 293 1466 300 Q1458 307 1430 307 L1330 307 Z" fill="#f2f2f2"/>
+      <path d="M1336 298 L1322 272 L1342 272 L1358 296 Z" fill="#ff9f1a"/>
+      <line x1="1260" y1="300" x2="1560" y2="300" stroke="#ff9f1a" stroke-width="2" stroke-dasharray="6 8"/>
+    </g>
+    <text class="sg-t" x="1410" y="440" text-anchor="middle" style="fill:#ff9f1a">feels: nose up</text>
+  </svg>
+  <p class="verdict red" data-step="1">“Fix” the feeling: nose down. Into the ground.</p>
+  <p class="sw" data-step="2" style="margin-top:14px">trust the instruments · practise the failure in the simulator</p>
+  <p class="cook"><b>Cook #18</b>Failure-free operation needs experience with failure.</p>
+  <aside class="notes">
+    <p><b>27:00 · 1.5 min.</b> The somatogravic illusion. The inner ear cannot separate gravity from acceleration. When the aircraft accelerates forward, the felt "down" tilts backward, and level flight feels like a climb. The attitude indicator on the left still shows level.</p>
+    <p>Click: at night or in cloud, a pilot who trusts the feeling pushes the nose down and flies into the ground. It is a factor in several night go-around accidents, for example Gulf Air 072 in Bahrain (2000).</p>
+    <p>Click 2: pilots experience these illusions in training, so they recognise the feeling and trust the instruments. Knowing about an illusion does not remove it. The same goes for failures: pilots train engine failures in the simulator many times, so the first real one is not the first one they see. Cook #18: people must see the edge of safe performance to stay away from it.</p>
+  </aside>
+</section>
+
+<!-- ============================ CLOSE ============================ -->
+<section class="slide" data-title="No root cause" data-demo="reprise">
+  <div class="kicker rise">Close</div>
+  <p class="big rise" style="--d:.2s">There is no <span class="amber">root cause.</span></p>
+  <canvas id="reprise" width="3280" height="940" data-no-nav></canvas>
+  <div class="row">
+    <p class="sw" data-step="1">Seven contributors. No single cause.</p>
+    <div class="stat">hazards <b data-hz>0</b> · accidents <b class="red" data-inc>0</b></div>
+  </div>
+  <p class="sw" data-step="2" style="margin-top:14px">Fix the layers, not the person.</p>
+  <p class="cook"><b>Cook #7</b>Accidents have many contributors. “Root cause” is a search for someone to blame.</p>
+  <aside class="notes">
+    <p><b>28:30 · 1 min.</b> Back to the Swiss cheese, now with the layers from this talk. With seven layers, hazards arrive all the time, and almost none get through.</p>
+    <p>Click 1: the holes in all seven layers line up, and one hazard goes through. Each layer turns red as the hazard passes it. (V switches to the flat view.) Which one is the root cause? None of them, and all of them. Click 2: after an accident, do not stop at the pilot who made the last error. Ask which layers did not catch the error, and repair them.</p>
+    <p>Aviation does this with near-miss reports too: since 1976, NASA's Aviation Safety Reporting System gives pilots limited immunity when they report their own errors.</p>
+  </aside>
+</section>
+
+<section class="slide" data-title="Read more">
+  <div class="kicker">Sources</div>
+  <h2>Read more</h2>
+  <ul class="sources">
+    <li><a href="https://how.complexsystems.fail/" target="_blank" rel="noopener">Richard I. Cook · How Complex Systems Fail</a><span>18 short principles · about 1998–2000</span></li>
+    <li><a href="https://www.gov.uk/government/statistical-data-sets/reported-road-accidents-vehicles-and-casualties-tables-for-great-britain" target="_blank" rel="noopener">UK Department for Transport · table RAS0203</a><span>passenger casualty rates by mode, Great Britain, 2015–2024</span></li>
+    <li><a href="https://www.iata.org/en/publications/safety-report/executive-summary" target="_blank" rel="noopener">IATA · Annual Safety Report 2025</a><span>51 accidents, 8 fatal · fatality risk 0.12 per million flights, 2021–2025</span></li>
+    <li><a href="https://www.faa.gov/regulations_policies/handbooks_manuals/aviation/phak" target="_blank" rel="noopener">FAA · Pilot's Handbook of Aeronautical Knowledge</a><span>chapter 2: aeronautical decision-making, hazardous attitudes</span></li>
+    <li><a href="https://asrs.arc.nasa.gov/" target="_blank" rel="noopener">NASA · Aviation Safety Reporting System</a><span>voluntary reports since 1976</span></li>
+    <li>James Reason · Human Error (1990) · Flight Safety Foundation · Go-Around Decision-Making Project<span>the Swiss cheese model · about 3% of unstable approaches go around</span></li>
+    <li>NTSB AIR-18/01 (Air Canada 759) · AAIB 4/1990 (Kegworth) · BEA (Air France 447) · ATSB AO-2010-089 (Qantas 32)<span>investigation reports quoted in this talk</span></li>
+  </ul>
+  <aside class="notes">
+    <p>Leave this slide up during questions, or skip it.</p>
+  </aside>
+</section>
+
+<section class="slide" data-title="Fly the aircraft — end">
+  <div class="title-grid">
+    <div>
+      <div class="kicker rise">Thank you</div>
+      <h1 class="rise" style="--d:.15s">Fly the<br><span class="amber">aircraft.</span></h1>
+      <p class="sub rise" style="--d:.35s">Cook #17 · People create safety.</p>
+    </div>
+    <svg class="adi rise" style="--d:.5s" viewBox="0 0 600 600" aria-hidden="true">
+      <defs><clipPath id="adi-clip2"><circle cx="300" cy="300" r="270"/></clipPath></defs>
+      <g clip-path="url(#adi-clip2)">
+        <g class="horizon">
+          <rect x="-400" y="-500" width="1400" height="800" fill="#2a72c4"/>
+          <rect x="-400" y="300" width="1400" height="800" fill="#7a4a22"/>
+          <line x1="-400" y1="300" x2="1000" y2="300" stroke="#f2f2f2" stroke-width="4"/>
+          <g stroke="#f2f2f2" stroke-width="3" opacity=".7">
+            <line x1="250" y1="240" x2="350" y2="240"/><line x1="270" y1="270" x2="330" y2="270"/>
+            <line x1="250" y1="360" x2="350" y2="360"/><line x1="270" y1="330" x2="330" y2="330"/>
+            <line x1="230" y1="180" x2="370" y2="180"/><line x1="230" y1="420" x2="370" y2="420"/>
+          </g>
+        </g>
+      </g>
+      <circle cx="300" cy="300" r="270" fill="none" stroke="#3a3e44" stroke-width="14"/>
+      <path d="M140 300 H250 L275 325 L300 300 L325 325 L350 300 H460" fill="none" stroke="#000" stroke-width="16" stroke-linejoin="miter"/>
+      <path d="M140 300 H250 L275 325 L300 300 L325 325 L350 300 H460" fill="none" stroke="var(--yellow)" stroke-width="9" stroke-linejoin="miter"/>
+      <rect x="293" y="293" width="14" height="14" fill="var(--yellow)" stroke="#000" stroke-width="3"/>
+    </svg>
+  </div>
+  <aside class="notes">
+    <p><b>29:30.</b> Cook #17: safety is not a component that you buy. People create it each day. Aviation is safe because it expects errors and builds a system that catches them.</p>
+  </aside>
+</section>
+
+</main>
+
+<script>
+(() => {
+  /* ======================= deck engine ======================= */
+  const slides = [...document.querySelectorAll(".slide")];
+  const progress = document.querySelector(".progress");
+  const counter = document.querySelector(".counter");
+  const drawer = document.querySelector(".notes-drawer");
+  const demos = {};
+  let idx = 0, step = 0;
+
+  const fit = () => document.documentElement.style.setProperty("--s", Math.min(innerWidth / 1920, innerHeight / 1080));
+  addEventListener("resize", fit); fit();
+
+  const maxStep = (s) => Math.max(+(s.dataset.steps || 0), ...[...s.querySelectorAll("[data-step],[data-on]")].map((e) => +(e.dataset.step || e.dataset.on)));
+
+  function render() {
+    const s = slides[idx];
+    slides.forEach((x, i) => x.classList.toggle("active", i === idx));
+    s.dataset.cur = step;
+    s.querySelectorAll("[data-step]").forEach((e) => e.classList.toggle("shown", +e.dataset.step <= step));
+    s.querySelectorAll("[data-on]").forEach((e) => e.classList.toggle("on", +e.dataset.on <= step));
+    progress.style.width = ((idx + 1) / slides.length) * 100 + "%";
+    counter.textContent = `${idx + 1} / ${slides.length}`;
+    const note = s.querySelector("aside.notes");
+    drawer.innerHTML = `<b>${idx + 1}. ${s.dataset.title}</b>` + (note ? note.innerHTML : "");
+    history.replaceState(null, "", "#" + (idx + 1));
+  }
+  function go(i, st = 0) {
+    i = Math.max(0, Math.min(slides.length - 1, i));
+    if (i !== idx && slides[idx]) { const d = demos[slides[idx].dataset.demo]; d && d.leave && d.leave(slides[idx]); }
+    const changed = i !== idx, from = changed ? 0 : step; idx = i; step = st; render();
+    const d = demos[slides[idx].dataset.demo];
+    if (changed && d && d.enter) d.enter(slides[idx]);
+    /* the clicker drives the demos: each step can trigger a demo action */
+    if (d && d.step) d.step(step, from);
+  }
+  const next = () => (step < maxStep(slides[idx]) ? go(idx, step + 1) : go(idx + 1, 0));
+  const prev = () => (step > 0 ? go(idx, step - 1) : idx > 0 && go(idx - 1, maxStep(slides[idx - 1])));
+
+  addEventListener("keydown", (e) => {
+    const t = e.target;
+    if (e.key === "Escape") { t.blur && t.blur(); drawer.hidden = true; return; }
+    if (t.matches && t.matches("input:not([type=range]), textarea, select")) return;
+    if (t.matches && t.matches("input[type=range]")) t.blur();
+    if (e.key === "Enter" && t.closest && t.closest("button")) return;
+    if (e.key === " " && t.closest && t.closest("button")) t.blur();
+    switch (e.key) {
+      case "ArrowRight": case "ArrowDown": case "PageDown": case " ": e.preventDefault(); next(); break;
+      case "ArrowLeft": case "ArrowUp": case "PageUp": e.preventDefault(); prev(); break;
+      case "Home": go(0); break;
+      case "End": go(slides.length - 1); break;
+      case "n": case "N": drawer.hidden = !drawer.hidden; break;
+      case "v": case "V": { const d = demos[slides[idx].dataset.demo]; d && d.view && d.view(); break; }
+      case "f": case "F": document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); break;
+    }
+  });
+  /* a clicked control must not keep focus: the clicker sends Space / PageDown / arrows */
+  addEventListener("pointerup", (e) => { const c = e.target.closest("button, input[type=range]"); if (c) setTimeout(() => c.blur(), 0); });
+  addEventListener("click", (e) => {
+    if (e.target.closest("button, input, a, label, .notes-drawer, [data-no-nav]")) return;
+    if (e.clientX < 100) prev(); else if (e.clientX > innerWidth - 100) next();
+  });
+  let tx = null;
+  addEventListener("touchstart", (e) => { tx = e.target.closest && e.target.closest("[data-no-nav]") ? null : e.touches[0].clientX; }, { passive: true });
+  addEventListener("touchend", (e) => { if (tx === null) return; const dx = e.changedTouches[0].clientX - tx; if (Math.abs(dx) > 60) (dx < 0 ? next : prev)(); tx = null; });
+
+  /* typed lines: character count drives the typing animation */
+  document.querySelectorAll(".typed .ln").forEach((l) => l.style.setProperty("--n", l.textContent.length));
+  /* a dialogue types one speaker after the other */
+  document.querySelectorAll(".typed.seq").forEach((box) => {
+    let t = 0.3;
+    box.querySelectorAll(".ln").forEach((l) => { l.style.setProperty("--dly", t + "s"); t += l.textContent.length * 0.028 + 0.35; });
+  });
+
+  /* small seeded random, so charts look the same each time */
+  const rng = (seed) => () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+  /* ======================= demo: walk, drive or fly ======================= */
+  demos.safe = (() => {
+    const slide = document.querySelector('[data-demo="safe"]'), rows = [...slide.querySelectorAll(".bar-row")], zoom = slide.querySelector("[data-zoom]");
+    let raf, zoomed = false;
+    let shown = false;
+    const reset = () => {
+      shown = false; cancelAnimationFrame(raf);
+      rows.forEach((r) => { const f = r.querySelector(".fill"); f.style.transition = "none"; f.style.width = "0"; r.classList.remove("over"); r.querySelector("[data-n]").textContent = "?"; });
+      slide.offsetWidth; rows.forEach((r) => (r.querySelector(".fill").style.transition = ""));
+      zoom.textContent = "scale 0–20";
+    };
+    const layout = () => {
+      const max = zoomed ? 1.2 : 20;
+      rows.forEach((r) => { const v = +r.dataset.v; r.querySelector(".fill").style.width = v ? Math.min(100, (v / max) * 100) + "%" : "8px"; r.classList.toggle("over", v > max); });
+      zoom.textContent = zoomed ? "scale 0–1.2 · zoom ×16" : "scale 0–20";
+    };
+    function count() {
+      const t0 = performance.now(); cancelAnimationFrame(raf);
+      const tick = (now) => { const k = Math.min(1, (now - t0) / 1300), e = 1 - Math.pow(1 - k, 3); rows.forEach((r) => (r.querySelector("[data-n]").textContent = (+r.dataset.v * e).toFixed(1))); if (k < 1) raf = requestAnimationFrame(tick); };
+      raf = requestAnimationFrame(tick);
+    }
+    return {
+      /* click 1 grows the bars, click 2 zooms in; the bars start empty so the room can guess */
+      enter: reset,
+      leave() { cancelAnimationFrame(raf); },
+      step(n) {
+        zoomed = n >= 2;
+        if (n === 0) { if (shown) reset(); return; }
+        layout();
+        if (!shown) { shown = true; count(); }
+      },
+    };
+  })();
+
+  /* ======================= demo: 51 accidents, then zoom out to 38.7 M flights ======================= */
+  demos.zoom = (() => {
+    const cv = document.getElementById("fleet"), ctx = cv.getContext("2d"), W = 1640, H = 560;
+    ctx.scale(2, 2);
+    const glyph = new Path2D(document.querySelector("#pl path").getAttribute("d"));
+    const fatal = new Set([3, 9, 15, 20, 28, 33, 41, 47]);
+    /* one cell per flight: a square of N x N cells is 38.7 million flights; the 17 x 3 accident block sits in the middle */
+    const N = 6221, CC = N / 2, P0 = 96, PF = 520 / N;
+    const tile = document.createElement("canvas"); tile.width = tile.height = 64;
+    const tc = tile.getContext("2d"); tc.fillStyle = "#3a3e44"; tc.beginPath(); tc.roundRect(6, 6, 52, 52, 8); tc.fill();
+    const pattern = ctx.createPattern(tile, "repeat");
+    let raf, t0, st;
+    const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+    const clamp = (v) => Math.max(0, Math.min(1, v));
+    const reset = () => { st = { red: 0, redOn: false, zoom: -1 }; t0 = performance.now(); };
+    function frame(now) {
+      const t = (now - t0) / 1000;
+      if (st.redOn) st.red = Math.min(1, st.red + 0.03); else st.red = 0;
+      /* zoom phases: 0-0.8 s planes become cells and the grey flights fade in; 0.8-4.6 s zoom out */
+      const z = st.zoom < 0 ? -1 : (now - st.zoom) / 1000;
+      const morph = z < 0 ? 0 : clamp(z / 0.8), grey = morph;
+      const zk = z < 0.8 ? 0 : ease(clamp((z - 0.8) / 3.8));
+      const p = P0 * Math.pow(PF / P0, zk);
+      const cx = W / 2, cy = H / 2, sq = N * p, sx = cx - CC * p, sy = cy - CC * p;
+      ctx.clearRect(0, 0, W, H);
+      if (grey > 0) {
+        const x0 = Math.max(0, sx), y0 = Math.max(0, sy), x1 = Math.min(W, sx + sq), y1 = Math.min(H, sy + sq);
+        const pat = clamp((p - 2) / 3);
+        if (pat > 0) { pattern.setTransform(new DOMMatrix([p / 64, 0, 0, p / 64, sx, sy])); ctx.globalAlpha = grey * pat; ctx.fillStyle = pattern; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
+        if (pat < 1) { ctx.globalAlpha = grey * (1 - pat); ctx.fillStyle = "#2b2e33"; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
+        ctx.globalAlpha = 1;
+      }
+      for (let i = 0; i < 51; i++) {
+        const col = i % 17, row = Math.floor(i / 17);
+        const x = cx + (col - 8) * p, y = cy + (row - 1) * p;
+        const born = clamp((t - 0.3 - i * 0.022) / 0.35);
+        if (!born) continue;
+        const f = fatal.has(i);
+        const color = f && st.red > 0 ? `rgb(255,${Math.round(159 - 108 * st.red)},${Math.round(26 + 25 * st.red)})` : "#ff9f1a";
+        const dim = !f && st.red > 0 ? 1 - 0.45 * st.red : 1;
+        ctx.globalAlpha = born * dim;
+        ctx.fillStyle = color;
+        if (morph < 1) {
+          ctx.save(); ctx.globalAlpha = born * dim * (1 - morph);
+          const s = (0.7 + 0.3 * born) * p * 0.67 / 40;
+          ctx.translate(x - 20 * s, y - 20 * s); ctx.scale(s, s);
+          if (f && st.red > 0) { ctx.shadowColor = "rgba(255,51,51,.8)"; ctx.shadowBlur = 18 * st.red; }
+          ctx.fill(glyph); ctx.restore();
+        }
+        if (morph > 0) { ctx.globalAlpha = born * dim * morph; const c = Math.max(0.6, p * 0.8); ctx.fillRect(x - c / 2, y - c / 2, c, c); }
+      }
+      ctx.globalAlpha = 1;
+      if (z > 0) {
+        const shown = Math.min(N * N, Math.round((Math.min(sq, W) / p) * (Math.min(sq, H) / p)));
+        ctx.font = "600 30px 'B612', sans-serif"; ctx.textAlign = "right"; ctx.fillStyle = "#a3a9b0";
+        ctx.fillText(`flights ${Math.min(38700000, Math.max(51, shown)).toLocaleString("en-US")}`, W - 4, 32);
+        const mk = clamp((z - 4.4) / 0.6);
+        if (mk > 0) {
+          ctx.globalAlpha = mk; ctx.strokeStyle = "#ff3333"; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(cx, cy, 22, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(cx + 22, cy - 6); ctx.lineTo(cx + sq / 2 + 40, cy - 70); ctx.stroke();
+          ctx.fillStyle = "#ff3333"; ctx.textAlign = "left"; ctx.fillText("51 accidents", cx + sq / 2 + 50, cy - 62);
+          ctx.globalAlpha = 1;
+        }
+      }
+      raf = requestAnimationFrame(frame);
+    }
+    reset();
+    return {
+      enter() { reset(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); },
+      leave() { cancelAnimationFrame(raf); },
+      step(n) {
+        st.redOn = n >= 1;
+        if (n >= 2 && st.zoom < 0) st.zoom = performance.now();
+        if (n < 2) st.zoom = -1;
+      },
+    };
+  })();
+
+  /* ======================= demo: Air Canada 759 ======================= */
+  demos.ac = (() => {
+    const slide = document.querySelector('[data-demo="ac"]'), svg = slide.querySelector("#ac");
+    const g = svg.querySelector("[data-acp]"), body = svg.querySelector("[data-body]"), shadow = svg.querySelector("[data-shadow]");
+    const altEl = slide.querySelector("[data-alt]"), stEl = slide.querySelector("[data-acs]");
+    const lights = (sel, y1, y2, color, gap) => { let h = ""; for (let x = 20; x < 1640; x += gap) h += `<circle cx="${x}" cy="${y1}" r="4" fill="${color}"/><circle cx="${x}" cy="${y2}" r="4" fill="${color}"/>`; svg.querySelector(sel).innerHTML = h; };
+    lights('[data-lights="twy"]', 44, 116, "#3b7bff", 70);
+    lights('[data-lights="rwy"]', 184, 272, "#f2f2f2", 60);
+    /* NTSB: 100 ft over the first waiting aircraft, go-around, lowest point about 60 ft over the second */
+    const Y = 80, X0 = 1760, XFIRST = 1070, XLOW = 900, MIN = 60, TOP = 600;
+    const altAt = (x) => x >= XFIRST ? 100 + ((x - XFIRST) * (TOP - 100)) / (X0 - XFIRST)
+      : x >= XLOW ? MIN + ((x - XLOW) * 40) / (XFIRST - XLOW)
+      : MIN + (XLOW - x) * 0.7;
+    let raf, last, x, ran = false;
+    function place() {
+      const a = altAt(x), k = 1 + a / 900, off = a * 0.07;
+      g.setAttribute("transform", `translate(${x} ${Y})`);
+      body.setAttribute("transform", `scale(${k}) rotate(-90)`);
+      shadow.setAttribute("transform", `translate(${off} ${off}) rotate(-90)`);
+      const seen = x <= 1700 && x >= 0;
+      altEl.textContent = seen ? Math.round(a / 10) * 10 : "—";
+      altEl.style.color = seen && a < 200 ? "var(--red)" : "";
+      stEl.textContent = x <= XFIRST ? "GO AROUND" : "";
+    }
+    function idle() { cancelAnimationFrame(raf); ran = false; x = X0; place(); }
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      x -= (x > XLOW ? 250 : 300) * dt; place();
+      if (x > -120) raf = requestAnimationFrame(frame);
+    }
+    function run() { idle(); ran = true; last = performance.now(); raf = requestAnimationFrame(frame); }
+    idle();
+    return {
+      enter: idle,
+      leave() { cancelAnimationFrame(raf); },
+      step(n, from) { if (n >= 1 && !ran) run(); else if (n === 0 && from !== 0) idle(); },
+    };
+  })();
+
+  /* ======================= demo: Swiss cheese, 3D ======================= */
+  /* Slices stand in planes z = const. Hazards fly along +z on one line. Drag a slice to move its holes; V toggles a flat side view. */
+  const V3 = { dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]); return [a[0] / l, a[1] / l, a[2] / l]; }, cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] };
+  const mix = (c1, c2, k) => { const a = parseInt(c1.slice(1), 16), b = parseInt(c2.slice(1), 16), ch = (sh) => Math.round(((a >> sh) & 255) * (1 - k) + ((b >> sh) & 255) * k); return `rgb(${ch(16)},${ch(8)},${ch(0)})`; };
+  const cheese = (cv, o) => {
+    const W = 1640, H = o.H, ctx = cv.getContext("2d"); ctx.scale(2, 2);
+    const slide = cv.closest(".slide"), n = o.names.length, btn = (a) => slide.querySelector(`[data-act="${a}"]`);
+    const SW = 1, SH = o.sh || 0.72, T = 0.08, GAP = o.gap, Z0 = -1.8, ZEND = (n - 1) * GAP + 1.4, HX = 0, HY = 0, LIMX = 0.8, LIMY = 0.5;
+    const AMBER = "#ff9f1a", RED = "#ff3333", BG = "#000000";
+    const r = rng(o.seed);
+    const slices = o.names.map((name, i) => {
+      /* hole 0 is the one that "Align" puts on the line: close to the centre, so aligning moves the slice only a little */
+      const ang = r() * Math.PI * 2, h0 = { x: Math.cos(ang) * 0.32, y: Math.sin(ang) * 0.22, rx: 0.17, ry: 0.17 };
+      const holes = [h0];
+      for (let guard = 0; holes.length < 3 && guard < 500; guard++) {
+        const rx = 0.1 + r() * 0.08, h = { x: (r() - 0.5) * 1.5, y: (r() - 0.5) * (SH * 2 - 0.5), rx, ry: rx };
+        if (holes.some((q) => Math.hypot(q.x - h.x, q.y - h.y) < q.rx + h.rx + 0.06) || Math.hypot(h.x, h.y) < h.rx + 0.12) continue;
+        holes.push(h);
+      }
+      return { name, i, z: i * GAP, holes, ox: 0, oy: 0, bob: r() * 6, pinned: false, hit: 0, pass: 0, contrib: false, tw: null };
+    });
+    /* camera: in front of the first slice, to the left and a little above */
+    const zc = ((n - 1) * GAP) / 2, D = o.dist, ya = o.yaw, pa = o.pitch;
+    const C = [-Math.sin(ya) * Math.cos(pa) * D, Math.sin(pa) * D, zc - Math.cos(ya) * Math.cos(pa) * D];
+    const f = V3.norm([-C[0], -C[1], zc - C[2]]), rt = V3.norm([-f[2], 0, f[0]]), up = V3.cross(rt, f);
+    const raw = (x, y, z) => { const v = [x - C[0], y - C[1], z - C[2]], d = V3.dot(v, f); return [V3.dot(v, rt) / d, V3.dot(v, up) / d, d]; };
+    let S = 1, PX = 0, PY = 0;
+    {
+      const pts = [];
+      for (const s of slices) for (const dx of [-0.12, 0.12]) for (const dy of [-0.1, 0.1]) for (const [cx, cy] of [[-SW, -SH], [SW, -SH], [SW, SH], [-SW, SH]]) pts.push(raw(cx + dx, cy + dy, s.z));
+      pts.push(raw(HX, HY, Z0), raw(HX, HY, ZEND));
+      const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+      const minx = Math.min(...xs), maxx = Math.max(...xs), miny = Math.min(...ys), maxy = Math.max(...ys), HD = H - 50;
+      S = Math.min((W - 40) / (maxx - minx), (HD - 30) / (maxy - miny));
+      PX = W / 2 - ((minx + maxx) / 2) * S; PY = HD / 2 + ((miny + maxy) / 2) * S;
+    }
+    const P = (x, y, z) => { const q = raw(x, y, z); return [PX + q[0] * S, PY - q[1] * S, q[2]]; };
+    const poly = (pts) => { ctx.moveTo(pts[0][0], pts[0][1]); for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j][0], pts[j][1]); ctx.closePath(); };
+    const ring = (cx, cy, rx, ry, z) => { const pts = []; for (let j = 0; j < 30; j++) { const t = (j / 30) * Math.PI * 2; pts.push(P(cx + rx * Math.cos(t), cy + ry * Math.sin(t), z)); } return pts; };
+    const quad = (s, z) => [P(s.ox - SW, s.oy - SH, z), P(s.ox + SW, s.oy - SH, z), P(s.ox + SW, s.oy + SH, z), P(s.ox - SW, s.oy + SH, z)];
+    const colorOf = (s) => (s.contrib ? RED : s.pass > 0 ? mix(AMBER, RED, Math.min(1, s.pass)) : s.hit > 0 ? mix(AMBER, "#fff2d6", Math.min(1, s.hit * 4)) : AMBER);
+
+    let hz, acc, nHz, spawn, flash, flat, flatTo, raf, last, time, script, drag = null;
+    function reset() {
+      hz = []; acc = 0; nHz = 0; spawn = 0; flash = 0; time = 0; script = null;
+      slices.forEach((s) => { s.ox = s.oy = 0; s.pinned = false; s.tw = null; s.hit = s.pass = 0; s.contrib = false; });
+      btn("align") && btn("align").classList.remove("on");
+    }
+    flat = flatTo = 0;
+    function align(on) {
+      const now = performance.now();
+      slices.forEach((s, i) => {
+        const tx = on ? HX - s.holes[0].x : 0, ty = on ? HY - s.holes[0].y : 0;
+        s.tw = { t0: now + i * 140, dur: 900, fx: s.ox, fy: s.oy, tx, ty }; s.pinned = on;
+      });
+      btn("align") && btn("align").classList.toggle("on", on);
+    }
+    const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
+    function update(dt, now) {
+      time += dt;
+      for (const s of slices) {
+        if (s.tw) {
+          const k = Math.max(0, Math.min(1, (now - s.tw.t0) / s.tw.dur)), e = ease(k);
+          s.ox = s.tw.fx + (s.tw.tx - s.tw.fx) * e; s.oy = s.tw.fy + (s.tw.ty - s.tw.fy) * e;
+          if (k >= 1) s.tw = null;
+        } else if (!s.pinned && drag?.s !== s) { s.ox = 0.06 * Math.sin(time * 0.5 + s.bob); s.oy = 0.06 * Math.cos(time * 0.4 + s.bob * 1.3); }
+        s.hit = Math.max(0, s.hit - dt); s.pass = Math.max(0, s.pass - dt * 1.2);
+      }
+      if (script) { if (!script.sent && now >= script.at) { script.sent = true; hz.push({ x: HX, y: HY, z: Z0, dead: 0, out: false, scripted: true }); nHz++; } }
+      else if ((spawn -= dt) <= 0) { spawn = 0.55; hz.push({ x: HX + (Math.random() - 0.5) * 0.14, y: HY + (Math.random() - 0.5) * 0.14, z: Z0, dead: 0, out: false }); nHz++; }
+      for (const h of hz) {
+        if (h.dead) { h.dead += dt; continue; }
+        const nz = h.z + (h.scripted ? 1.7 : 2.6) * dt;
+        for (const s of slices) {
+          if (!(h.z < s.z && nz >= s.z)) continue;
+          const inside = s.holes.some((q) => ((h.x - s.ox - q.x) / (q.rx - 0.035)) ** 2 + ((h.y - s.oy - q.y) / (q.ry - 0.035)) ** 2 < 1);
+          if (!inside) { h.dead = 1e-4; h.z = s.z - 0.02; s.hit = 0.25; break; }
+          s.pass = 1; if (h.scripted) s.contrib = true;
+        }
+        if (!h.dead) { h.z = nz; if (!h.out && h.z > (n - 1) * GAP + 0.4) { h.out = true; acc++; flash = 1; } }
+      }
+      hz = hz.filter((h) => (h.dead ? h.dead < 0.5 : h.z < ZEND));
+      flat += Math.sign(flatTo - flat) * Math.min(Math.abs(flatTo - flat), dt * 3);
+    }
+
+    function drawSlice(s) {
+      const c = colorOf(s), F = quad(s, s.z), B = quad(s, s.z + T);
+      const face = (pts, z, col) => { ctx.beginPath(); poly(pts); for (const q of s.holes) poly(ring(s.ox + q.x, s.oy + q.y, q.rx, q.ry, z)); ctx.fillStyle = col; ctx.fill("evenodd"); };
+      face(B, s.z + T, mix(c.startsWith("#") ? c : AMBER, BG, 0.6));
+      ctx.fillStyle = mix(AMBER, BG, 0.35);
+      for (let k = 0; k < 4; k++) { ctx.beginPath(); poly([F[k], F[(k + 1) % 4], B[(k + 1) % 4], B[k]]); ctx.fill(); }
+      face(F, s.z, c);
+      if (drag?.s === s) { ctx.strokeStyle = "#f2f2f2"; ctx.lineWidth = 3; ctx.beginPath(); poly(F); ctx.stroke(); }
+    }
+    function drawHazard(h, X, Y, sz) {
+      if (h.dead) { ctx.strokeStyle = `rgba(255,159,26,${1 - h.dead * 2})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(X, Y, sz + h.dead * 50, 0, Math.PI * 2); ctx.stroke(); return; }
+      const col = h.scripted || h.out ? RED : "#22ddff";
+      ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 18; ctx.beginPath(); ctx.arc(X, Y, sz, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
+    }
+    function label(text, x, y) { text = text.toUpperCase(); ctx.font = "400 26px 'B612', sans-serif"; ctx.textAlign = "center"; const w = ctx.measureText(text).width; ctx.fillStyle = "rgba(0,0,0,.8)"; ctx.fillRect(x - w / 2 - 8, y - 26, w + 16, 36); ctx.fillStyle = "#f2f2f2"; ctx.fillText(text, x, y); }
+    function draw3d() {
+      const items = [], zs = [Z0, ...slices.map((s) => s.z), ZEND];
+      for (let k = 0; k < zs.length - 1; k++) items.push({ d: raw(HX, HY, (zs[k] + zs[k + 1]) / 2)[2], draw() {
+        const a = P(HX, HY, zs[k]), b = P(HX, HY, zs[k + 1]);
+        ctx.setLineDash([10, 10]); ctx.strokeStyle = "rgba(255,51,51,.5)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
+      } });
+      for (const s of slices) items.push({ d: raw(HX, HY, s.z + T / 2)[2], draw: () => drawSlice(s) });
+      for (const h of hz) { const q = P(h.x, h.y, h.z); items.push({ d: q[2] - 0.001, draw: () => drawHazard(h, q[0], q[1], Math.max(5, (0.05 * S) / q[2])) }); }
+      items.sort((p, q) => q.d - p.d).forEach((it) => it.draw());
+      for (const s of slices) { const q = P(s.ox, s.oy - SH, s.z); label(s.name, q[0], Math.min(H - 8, q[1] + 34 + (n > 4 && s.i % 2 ? 30 : 0))); }
+    }
+    /* flat side view: the same slices seen edge-on; gaps are where holes cross the hazard line */
+    const FX = (z) => 40 + ((z - Z0) / (ZEND - Z0)) * (W - 80), FS = (H - 110) / 2.5, FY = (y) => (H - 70) / 2 - y * FS;
+    function drawFlat() {
+      ctx.setLineDash([10, 10]); ctx.strokeStyle = "rgba(255,51,51,.5)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(FX(Z0), FY(HY)); ctx.lineTo(FX(ZEND), FY(HY)); ctx.stroke(); ctx.setLineDash([]);
+      for (const s of slices) {
+        const x = FX(s.z), gaps = [];
+        for (const q of s.holes) { const dx = HX - (s.ox + q.x); if (Math.abs(dx) < q.rx) { const half = q.ry * Math.sqrt(1 - (dx / q.rx) ** 2); gaps.push([s.oy + q.y - half, s.oy + q.y + half]); } }
+        gaps.sort((a, b) => a[0] - b[0]);
+        ctx.fillStyle = colorOf(s);
+        let y0 = s.oy - SH;
+        for (const g of [...gaps, [s.oy + SH, s.oy + SH]]) { if (g[0] > y0) { ctx.beginPath(); ctx.roundRect(x - 22, FY(g[0]), 44, FY(y0) - FY(g[0]), 6); ctx.fill(); } y0 = Math.max(y0, g[1]); }
+        if (drag?.s === s) { ctx.strokeStyle = "#f2f2f2"; ctx.lineWidth = 3; ctx.strokeRect(x - 24, FY(s.oy + SH) - 2, 48, FY(s.oy - SH) - FY(s.oy + SH) + 4); }
+        label(s.name, x, n > 4 ? (s.i % 2 ? H - 6 : H - 40) : H - 24);
+      }
+      for (const h of hz) drawHazard(h, FX(h.z), FY(h.y), 9);
+    }
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      update(dt, now);
+      ctx.clearRect(0, 0, W, H);
+      if (flash > 0) { const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W / 2); g.addColorStop(0, `rgba(255,51,51,${flash * 0.22})`); g.addColorStop(1, "rgba(255,51,51,0)"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
+      if (flat < 1) { ctx.globalAlpha = 1 - flat; draw3d(); }
+      if (flat > 0) { ctx.globalAlpha = flat; drawFlat(); }
+      ctx.globalAlpha = 1;
+      if (flash > 0.3) { ctx.fillStyle = RED; ctx.font = "700 56px 'B612', sans-serif"; ctx.textAlign = "right"; ctx.fillText("ACCIDENT", W - 20, 60); }
+      flash = Math.max(0, flash - 0.012);
+      slide.querySelector("[data-hz]").textContent = nHz;
+      slide.querySelector("[data-inc]").textContent = acc;
+      raf = requestAnimationFrame(frame);
+    }
+
+    /* drag: pick the nearest slice under the pointer and move it in its own plane */
+    const local = (e) => { const b = cv.getBoundingClientRect(); return [((e.clientX - b.left) * W) / b.width, ((e.clientY - b.top) * H) / b.height]; };
+    const inPoly = (x, y, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+    const cl = (v, m) => Math.max(-m, Math.min(m, v));
+    cv.addEventListener("pointerdown", (e) => {
+      const [mx, my] = local(e);
+      const pick = flatTo ? slices.find((s) => Math.abs(FX(s.z) - mx) < 40)
+        : [...slices].sort((a, b) => raw(HX, HY, a.z)[2] - raw(HX, HY, b.z)[2]).find((s) => inPoly(mx, my, quad(s, s.z)));
+      if (!pick) return;
+      e.preventDefault(); cv.setPointerCapture(e.pointerId);
+      pick.tw = null; pick.pinned = true; drag = { s: pick, mx, my, ox: pick.ox, oy: pick.oy };
+    });
+    cv.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const [mx, my] = local(e), dx = mx - drag.mx, dy = my - drag.my, s = drag.s;
+      if (flatTo) { s.oy = cl(drag.oy - dy / FS, LIMY); return; }
+      const c = P(drag.ox, drag.oy, s.z), ex = P(drag.ox + 0.01, drag.oy, s.z), ey = P(drag.ox, drag.oy + 0.01, s.z);
+      const a11 = (ex[0] - c[0]) / 0.01, a21 = (ex[1] - c[1]) / 0.01, a12 = (ey[0] - c[0]) / 0.01, a22 = (ey[1] - c[1]) / 0.01, det = a11 * a22 - a12 * a21;
+      s.ox = cl(drag.ox + (a22 * dx - a12 * dy) / det, LIMX); s.oy = cl(drag.oy + (-a21 * dx + a11 * dy) / det, LIMY);
+    });
+    const end = () => { drag = null; };
+    cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+    btn("align") && btn("align").addEventListener("click", () => align(!btn("align").classList.contains("on")));
+    btn("reset") && btn("reset").addEventListener("click", reset);
+    reset();
+    const steps = {
+      /* opening: click 1 aligns the holes */
+      align(n) { if (n >= 1) align(true); else if (slices.some((s) => s.pinned)) align(false); },
+      /* close: click 1 aligns the holes and sends one hazard through all of them */
+      script(n) {
+        if (n >= 1 && !script) { align(true); hz = []; script = { at: performance.now() + 900 + n * 0 + 140 * slices.length, sent: false }; }
+        if (n === 0 && script) reset();
+      },
+    };
+    return {
+      enter() { reset(); last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); },
+      leave() { cancelAnimationFrame(raf); drag = null; },
+      step: steps[o.mode],
+      view() { flatTo = flatTo ? 0 : 1; },
+    };
+  };
+  demos.swiss = cheese(document.getElementById("swiss"), { names: ["design", "training", "checklists", "second pilot"], H: 520, gap: 1.6, yaw: 0.78, pitch: 0.2, dist: 9, seed: 11, mode: "align" });
+  demos.reprise = cheese(document.getElementById("reprise"), { names: ["two pilots", "brief", "cross-check", "go-around", "fly ahead", "PIOSEE", "drills"], H: 470, gap: 1.45, yaw: 0.78, pitch: 0.16, dist: 14, sh: 0.6, seed: 23, mode: "script" });
+
+  /* ======================= demo: dual autopilot ======================= */
+  demos.ap = (() => {
+    const slide = document.querySelector('[data-demo="ap"]'), ap = slide.querySelector(".ap");
+    const A = slide.querySelector("[data-a]"), B = slide.querySelector("[data-b]"), D = slide.querySelector("[data-d]");
+    let timer, t = 0, drift = 0, failed = false, off = false;
+    const fmt = (v) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2) + "°";
+    function tick() {
+      if (off) return;
+      t += 0.1;
+      const truth = 2 + Math.sin(t * 0.8) * 1.6;
+      if (failed) drift += 0.008;
+      const a = truth + (Math.random() - 0.5) * 0.04, b = truth + (Math.random() - 0.5) * 0.04 + drift, d = Math.abs(a - b);
+      A.textContent = fmt(a); B.textContent = fmt(b); D.textContent = "Δ " + d.toFixed(2) + "°";
+      ap.classList.toggle("warn", d > 0.2);
+      if (d > 0.5) { off = true; ap.classList.add("off"); }
+    }
+    const reset = () => { failed = false; drift = 0; off = false; ap.classList.remove("off", "warn"); };
+    slide.querySelector('[data-act="fail"]').addEventListener("click", () => { failed = true; });
+    slide.querySelector('[data-act="reset"]').addEventListener("click", reset);
+    return {
+      enter() { reset(); clearInterval(timer); timer = setInterval(tick, 100); },
+      leave() { clearInterval(timer); },
+      step(n) { if (n >= 1) failed = true; else reset(); },
+    };
+  })();
+
+  /* ======================= demo: authority gradient ======================= */
+  demos.grad = (() => {
+    const slide = document.querySelector('[data-demo="grad"]');
+    const range = slide.querySelector("[data-range]"), capt = slide.querySelector("[data-capt]"), fo = slide.querySelector("[data-fo]");
+    const line = slide.querySelector("[data-line]"), bubble = slide.querySelector("[data-bubble]"), state = slide.querySelector("[data-state]");
+    function update() {
+      const g = range.value / 100, cy = 260 - g * 190, fy = 260 + g * 140;
+      capt.style.top = cy + "px"; fo.style.top = fy + "px";
+      line.setAttribute("y1", cy); line.setAttribute("y2", fy);
+      const o = Math.max(0.06, Math.min(1, 1 - (g - 0.45) / 0.4));
+      bubble.style.opacity = o; bubble.style.transform = `scale(${0.5 + 0.5 * o})`;
+      state.innerHTML = g < 0.15 ? '<span class="amber">Too flat.</span><small>Nobody decides.</small>'
+        : g > 0.6 ? '<span class="red">Too steep.</span><small>Nobody speaks.</small>'
+        : '<span class="green">Shallow.</span><small>The captain decides.<br>Anyone can say “stop”.</small>';
+    }
+    range.addEventListener("input", update); range.addEventListener("change", () => range.blur()); update();
+    /* clicker: steep, then flat, then shallow */
+    return { enter() { range.value = 35; update(); }, step(n) { range.value = [35, 92, 4, 35][n]; update(); } };
+  })();
+
+  /* ======================= demo: go-around ======================= */
+  demos.ga = (() => {
+    const slide = document.querySelector('[data-demo="ga"]');
+    const plane = slide.querySelector("[data-plane]"), gate = slide.querySelector("[data-gate]"), status = slide.querySelector("[data-status]");
+    const X0 = 60, Y0 = 150, X1 = 1200, Y1 = 404, GATE = 820;
+    const ias = slide.querySelector("[data-ias]");
+    const showIas = (kt) => { ias.textContent = kt ? `IAS ${Math.round(kt)} kt · target 140` : "IAS — · target 140 kt"; ias.style.fill = !kt ? "" : Math.abs(kt - 140) > 10 ? "#ff3333" : "#2ee85c"; };
+    const pathY = (x) => Y0 + ((x - X0) * (Y1 - Y0)) / (X1 - X0);
+    const rows = [...slide.querySelectorAll("[data-check] text")], labels = ["on path", "on speed", "configured"];
+    const check = (marks) => rows.forEach((t, i) => {
+      t.textContent = (marks ? (marks[i] ? "✓ " : "✗ ") : "· ") + labels[i];
+      t.style.fill = marks ? (marks[i] ? "#2ee85c" : "#ff3333") : "";
+    });
+    let raf, last, p;
+    const place = () => plane.setAttribute("transform", `translate(${p.x} ${p.y}) rotate(${p.rot})`);
+    const idle = () => { cancelAnimationFrame(raf); p = { x: X0, y: Y0, rot: 4, mode: "idle", t: 0, v: 190 }; gate.style.stroke = ""; status.textContent = ""; check(null); showIas(0); place(); };
+    function run(kind) {
+      idle(); p.mode = kind; last = performance.now();
+      slide.querySelectorAll(".btn").forEach((b) => b.classList.toggle("on", b.dataset.act === kind));
+      raf = requestAnimationFrame(frame);
+    }
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now; p.t += dt;
+      if (p.mode === "stable") {
+        if (p.x < X1) { p.x += 190 * dt; p.y = pathY(p.x); p.rot = 4; showIas(140 + Math.sin(p.t * 2) * 2); }
+        else { p.y = Y1 - 12; p.rot = 0; p.v = Math.max(0, p.v - 90 * dt); p.x += p.v * dt; }
+        if (p.x >= GATE && !status.textContent) { gate.style.stroke = "#2ee85c"; status.textContent = "STABLE ✓"; status.style.fill = "#2ee85c"; check([1, 1, 1]); }
+        if (p.v <= 0) return place();
+      } else if (p.mode === "unstable") {
+        p.x += 260 * dt; p.y = pathY(p.x) - Math.min(130, 20 + p.t * 90) - 18 * Math.sin(p.t * 3.2); p.rot = 4 + 7 * Math.sin(p.t * 2.6);
+        showIas(168 + Math.sin(p.t * 3) * 5);
+        if (p.x >= GATE) { p.mode = "ga"; gate.style.stroke = "#ff3333"; status.textContent = "GO AROUND"; status.style.fill = "#ff3333"; check([0, 0, 1]); }
+      } else if (p.mode === "ga") {
+        p.x += 240 * dt; p.y -= 150 * dt; p.rot = Math.max(-16, p.rot - 40 * dt);
+        if (p.y < -60) return place();
+      }
+      place(); raf = requestAnimationFrame(frame);
+    }
+    slide.querySelector('[data-act="stable"]').addEventListener("click", () => run("stable"));
+    slide.querySelector('[data-act="unstable"]').addEventListener("click", () => run("unstable"));
+    idle();
+    return {
+      enter() { idle(); slide.querySelectorAll(".btn").forEach((b) => b.classList.remove("on")); },
+      leave() { cancelAnimationFrame(raf); },
+      /* clicker: 1 = stable, 2 = unstable; a step back replays the earlier one */
+      step(n, from) { if (n === from) return; if (n === 1) run("stable"); else if (n === 2) run("unstable"); else if (n === 0) idle(); },
+    };
+  })();
+
+  /* ======================= chart: fly ahead ======================= */
+  (() => {
+    /* fuel in tonnes; 100 px = 6 min; linear burn + noise; the projection continues the same slope */
+    const svg = document.getElementById("ahead"), r = rng(7), y = (t) => 300 - (t / 14) * 250;
+    const NOW = 5.4, RESERVE = 2.4, slope = 3 / 420;
+    let d = "";
+    for (let x = 0; x <= 1000; x += 20) { const v = x === 1000 ? NOW : NOW + slope * (1000 - x) + (r() - 0.5) * 0.25; d += (x ? " L" : "M") + x + " " + y(v).toFixed(1); }
+    svg.querySelector("[data-past]").setAttribute("d", d);
+    const hitX = Math.round(1000 + (NOW - RESERVE) / slope);
+    svg.querySelector("[data-future]").setAttribute("d", `M1000 ${y(NOW).toFixed(1)} L${hitX} ${y(RESERVE).toFixed(1)}`);
+    svg.querySelector("[data-hit]").setAttribute("cx", hitX);
+    svg.querySelector("[data-hit-lbl]").setAttribute("x", hitX - 110);
+  })();
+
+  /* ======================= demo: alert storm ======================= */
+  demos.storm = (() => {
+    const slide = document.querySelector('[data-demo="storm"]'), area = slide.querySelector(".storm");
+    const idleEl = area.querySelector(".storm-idle"), result = area.querySelector(".storm-result");
+    const pool = {
+      red: ["MASTER WARNING", "ENG 2 OVHT", "CABIN ALT HI", "CONFIG · FLAPS", "SMOKE · AFT CARGO"],
+      amber: ["HYD B LO PRESS", "BLEED 1 FAULT", "PACK 2 OFF", "WING ANTI-ICE FAULT"],
+      gray: ["SEAT BELTS ON", "CABIN READY", "APU AVAIL", "ATC · contact 124.35"],
+    };
+    let timers = [], ac = null, red = 0, beeps = 0, running = false;
+    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    function card(kind, text) {
+      const el = document.createElement("div");
+      el.className = "alert " + kind; el.textContent = text;
+      el.style.left = Math.random() * (1640 - 400) + "px"; el.style.top = Math.random() * (560 - 90) + "px";
+      area.append(el); setTimeout(() => el.remove(), 2800);
+    }
+    function beep() {
+      if (!ac) return; beeps++;
+      const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+      o.type = "square"; o.frequency.value = 1750;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.16);
+    }
+    function stop() { timers.forEach((x) => { clearInterval(x); clearTimeout(x); }); timers = []; running = false; }
+    function clear() { stop(); area.querySelectorAll(".alert").forEach((e) => e.remove()); idleEl.hidden = false; result.hidden = true; }
+    function start() {
+      if (running) return; clear(); running = true; red = 0; beeps = 0; idleEl.hidden = true;
+      try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch { ac = null; }
+      timers.push(setInterval(() => {
+        const r = Math.random(), kind = r < 0.32 ? "red" : r < 0.62 ? "amber" : "gray";
+        if (kind === "red") red++;
+        card(kind, pick(pool[kind]));
+      }, 170));
+      timers.push(setInterval(beep, 450));
+      timers.push(setTimeout(() => card("gray", "ALT HOLD disengaged"), 6000));
+      timers.push(setTimeout(() => {
+        stop();
+        area.querySelectorAll(".alert").forEach((e) => e.remove());
+        result.querySelector("[data-red]").textContent = red;
+        result.querySelector("[data-beeps]").textContent = beeps;
+        timers.push(setTimeout(() => (result.hidden = false), 400));
+      }, 12000));
+    }
+    slide.querySelector('[data-act="start"]').addEventListener("click", start);
+    return { enter: clear, leave: clear, step(n, from) { if (n === 1 && from === 0) start(); else if (n === 0) clear(); } };
+  })();
+
+  /* ======================= start ======================= */
+  const start = Math.max(0, (parseInt(location.hash.slice(1), 10) || 1) - 1);
+  idx = -1; go(start);
+  addEventListener("hashchange", () => { const n = (parseInt(location.hash.slice(1), 10) || 1) - 1; if (n !== idx) go(n); });
+})();
+</script>
+</body>
+</html>
